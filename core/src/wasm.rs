@@ -98,6 +98,17 @@ pub fn hints_key(team: u32, slot: u32) -> String {
 
 // ---- data package ----------------------------------------------------------------------------
 
+/// One search result. The web app reads `{id, name}`; a bare tuple would arrive as `[id, name]`.
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Hit {
+    pub id: i64,
+    pub name: String,
+}
+
+pub fn hits(v: Vec<(i64, String)>) -> Vec<Hit> {
+    v.into_iter().map(|(id, name)| Hit { id, name }).collect()
+}
+
 #[wasm_bindgen]
 pub struct Store {
     inner: DataPackageStore,
@@ -137,17 +148,17 @@ impl Store {
         self.inner.location_name(game, id as i64).map(str::to_string)
     }
 
-    /// `allowed`: an array of ids to restrict to, or null for all. Returns `[[id, name], ...]`.
+    /// `allowed`: an array of ids to restrict to, or null for all. Returns `[{id, name}, ...]`.
     #[wasm_bindgen(js_name = searchItems)]
     pub fn search_items(&self, game: &str, query: &str, allowed: JsValue, limit: u32) -> Result<JsValue, JsError> {
         let allowed: Option<HashSet<i64>> = from_js::<Option<Vec<i64>>>(allowed)?.map(|v| v.into_iter().collect());
-        to_js(&self.inner.search_items(game, query, allowed.as_ref(), limit as usize))
+        to_js(&hits(self.inner.search_items(game, query, allowed.as_ref(), limit as usize)))
     }
 
     #[wasm_bindgen(js_name = searchLocations)]
     pub fn search_locations(&self, game: &str, query: &str, allowed: JsValue, limit: u32) -> Result<JsValue, JsError> {
         let allowed: Option<HashSet<i64>> = from_js::<Option<Vec<i64>>>(allowed)?.map(|v| v.into_iter().collect());
-        to_js(&self.inner.search_locations(game, query, allowed.as_ref(), limit as usize))
+        to_js(&hits(self.inner.search_locations(game, query, allowed.as_ref(), limit as usize)))
     }
 }
 
@@ -413,5 +424,16 @@ impl Party {
 
     pub fn view(&self) -> Result<JsValue, JsError> {
         to_js(&self.inner.view())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_hits_serialize_as_id_and_name_objects() {
+        let json = serde_json::to_string(&hits(vec![(7, "Sword".into())])).unwrap();
+        assert_eq!(json, r#"[{"id":7,"name":"Sword"}]"#);
     }
 }
