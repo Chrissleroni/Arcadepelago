@@ -47,3 +47,29 @@ Every non-PartyLock slot must be listed under exactly one owner. Only one PartyL
 ## Credits
 PartyLock is inspired by SlotLock (gjgfuj/SlotLock). No SlotLock code was copied and its license was not checked; if you
 reuse any of its code, check its license and credit it.
+
+
+## Games and levels
+
+Pick a game on the home screen (choice is remembered). Each game has four levels: easy = one random hint, medium = one random progression hint, hard = a chosen item or location, expert = three random hints for one win.
+
+| Game | Easy | Medium | Hard | Expert |
+|---|---|---|---|---|
+| Minesweeper | 9x9 | 16x16 | 30x16 | 30x24 |
+| Memory match | 4x4 | 6x6 | 8x6 | 8x8 |
+| Lights Out | 4x4 | 5x5 | 6x6 | 7x7 |
+| Sliding puzzle | 3x3 | 4x4 | 5x5 | 6x6 |
+| Simon | 5 | 8 | 12 | 16 |
+| Solitaire (Klondike) | draw 1 | draw 3 | draw 1, 3 redeals | draw 3, 3 redeals |
+| Snake | 8 apples | 15 | 25 | 40 |
+| Knight's tour | 6x6 | 8x8 | 10x10 | 12x12 |
+
+Grid games keep one cell size (the 9x9 Minesweeper size). Use the -/+ buttons (or Ctrl + mouse wheel) to zoom; big boards scroll.
+
+To add a game: engine in `core/src/games/`, binding in `core/src/wasm.rs`, view in `web/src/ui/games/`, one line in `registry.ts`.
+
+## PartyLock completion checks
+
+Finishing a game gives one check per unlock copy (5 copies = 5 checks), claimed from the PartyLock panel with "Mark complete" (honor system, only offered for unlocked games). "Claim gifts" leaves these alone. Items in these locations are non-progression; the matching "Completion Token" filler items are added to the item pool so the counts balance.
+
+Solitaire deals are random, so a few cannot be won; use New board. The knight's tour boards are even-sided, where a tour exists from every start, so a dead end is always fixable with Undo.

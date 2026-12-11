@@ -397,6 +397,283 @@ impl Minesweeper {
     }
 }
 
+// ---- more minigame engines -------------------------------------------------------------------
+// `level`: 0 easy, 1 medium, 2 hard, 3 expert (see games/mod.rs). Status: 0 playing, 1 won, 2 lost.
+
+#[wasm_bindgen]
+pub struct Memory {
+    inner: crate::games::memory::Memory,
+}
+
+#[wasm_bindgen]
+impl Memory {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> Memory {
+        Memory { inner: crate::games::memory::Memory::new(level, seed) }
+    }
+    pub fn flip(&mut self, i: u32) {
+        self.inner.flip(i as usize);
+    }
+    /// Turn a showing mismatch face down; the view calls this after a short pause.
+    pub fn resolve(&mut self) {
+        self.inner.resolve();
+    }
+    #[wasm_bindgen(js_name = needsResolve)]
+    pub fn needs_resolve(&self) -> bool {
+        self.inner.needs_resolve()
+    }
+    /// Per card: 0 face down, 1 face up, 2 matched.
+    pub fn cells(&self) -> Vec<u8> {
+        self.inner.cells()
+    }
+    /// Symbol number of a card, or 255 while it is face down.
+    pub fn face(&self, i: u32) -> u8 {
+        self.inner.face(i as usize)
+    }
+    pub fn cols(&self) -> u32 {
+        self.inner.cols() as u32
+    }
+    pub fn rows(&self) -> u32 {
+        self.inner.rows() as u32
+    }
+    pub fn misses(&self) -> u32 {
+        self.inner.misses()
+    }
+    #[wasm_bindgen(js_name = maxMisses)]
+    pub fn max_misses(&self) -> u32 {
+        self.inner.max_misses()
+    }
+    pub fn status(&self) -> u8 {
+        self.inner.status() as u8
+    }
+}
+
+#[wasm_bindgen]
+pub struct LightsOut {
+    inner: crate::games::lightsout::LightsOut,
+}
+
+#[wasm_bindgen]
+impl LightsOut {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> LightsOut {
+        LightsOut { inner: crate::games::lightsout::LightsOut::new(level, seed) }
+    }
+    pub fn press(&mut self, i: u32) {
+        self.inner.press(i as usize);
+    }
+    /// 1 = light on.
+    pub fn cells(&self) -> Vec<u8> {
+        self.inner.cells()
+    }
+    pub fn size(&self) -> u32 {
+        self.inner.size() as u32
+    }
+    pub fn presses(&self) -> u32 {
+        self.inner.presses()
+    }
+    pub fn status(&self) -> u8 {
+        self.inner.won() as u8
+    }
+}
+
+#[wasm_bindgen]
+pub struct Sliding {
+    inner: crate::games::sliding::Sliding,
+}
+
+#[wasm_bindgen]
+impl Sliding {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> Sliding {
+        Sliding { inner: crate::games::sliding::Sliding::new(level, seed) }
+    }
+    pub fn slide(&mut self, i: u32) -> bool {
+        self.inner.slide(i as usize)
+    }
+    /// Tile numbers row by row; 0 is the blank.
+    pub fn cells(&self) -> Vec<u8> {
+        self.inner.cells()
+    }
+    pub fn size(&self) -> u32 {
+        self.inner.size() as u32
+    }
+    pub fn moves(&self) -> u32 {
+        self.inner.moves()
+    }
+    pub fn status(&self) -> u8 {
+        self.inner.won() as u8
+    }
+}
+
+#[wasm_bindgen]
+pub struct Simon {
+    inner: crate::games::simon::Simon,
+}
+
+#[wasm_bindgen]
+impl Simon {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> Simon {
+        Simon { inner: crate::games::simon::Simon::new(level, seed) }
+    }
+    /// The pads to play back this round.
+    pub fn pattern(&self) -> Vec<u8> {
+        self.inner.pattern()
+    }
+    /// 0 correct so far, 1 round finished, 2 wrong, 3 ignored.
+    pub fn input(&mut self, pad: u8) -> u8 {
+        self.inner.input(pad) as u8
+    }
+    pub fn round(&self) -> u32 {
+        self.inner.round() as u32
+    }
+    pub fn target(&self) -> u32 {
+        self.inner.target() as u32
+    }
+    pub fn status(&self) -> u8 {
+        self.inner.status() as u8
+    }
+}
+
+#[wasm_bindgen]
+pub struct Klondike {
+    inner: crate::games::klondike::Klondike,
+}
+
+#[wasm_bindgen]
+impl Klondike {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> Klondike {
+        Klondike { inner: crate::games::klondike::Klondike::new(level, seed) }
+    }
+    /// Turn over from the stock, or recycle the waste when the stock is empty.
+    pub fn draw(&mut self) -> bool {
+        self.inner.draw()
+    }
+    /// Pile ids: 0 waste, 1..=4 foundations, 5..=11 tableau columns.
+    #[wasm_bindgen(js_name = moveCards)]
+    pub fn move_cards(&mut self, from: u32, to: u32, count: u32) -> bool {
+        self.inner.move_cards(from as usize, to as usize, count as usize)
+    }
+    #[wasm_bindgen(js_name = canMove)]
+    pub fn can_move(&self, from: u32, to: u32, count: u32) -> bool {
+        self.inner.can_move(from as usize, to as usize, count as usize)
+    }
+    /// Sends the top card to its foundation. Returns the foundation id, or 0 when it does not fit.
+    #[wasm_bindgen(js_name = toFoundation)]
+    pub fn to_foundation(&mut self, from: u32) -> u32 {
+        self.inner.to_foundation(from as usize).unwrap_or(0) as u32
+    }
+    /// Face-up cards, bottom to top. Card = suit * 13 + rank.
+    pub fn pile(&self, id: u32) -> Vec<u8> {
+        self.inner.pile(id as usize)
+    }
+    pub fn hidden(&self, id: u32) -> u32 {
+        self.inner.hidden(id as usize) as u32
+    }
+    #[wasm_bindgen(js_name = stockLen)]
+    pub fn stock_len(&self) -> u32 {
+        self.inner.stock_len() as u32
+    }
+    #[wasm_bindgen(js_name = drawCount)]
+    pub fn draw_count(&self) -> u32 {
+        self.inner.draw_count() as u32
+    }
+    /// Redeals left, or -1 when unlimited.
+    #[wasm_bindgen(js_name = passesLeft)]
+    pub fn passes_left(&self) -> i32 {
+        self.inner.passes_left().map_or(-1, |p| p as i32)
+    }
+    pub fn moves(&self) -> u32 {
+        self.inner.moves()
+    }
+    pub fn status(&self) -> u8 {
+        self.inner.status() as u8
+    }
+}
+
+#[wasm_bindgen]
+pub struct Snake {
+    inner: crate::games::snake::Snake,
+}
+
+#[wasm_bindgen]
+impl Snake {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> Snake {
+        Snake { inner: crate::games::snake::Snake::new(level, seed) }
+    }
+    /// 0 up, 1 right, 2 down, 3 left.
+    pub fn turn(&mut self, dir: u8) {
+        self.inner.turn(dir);
+    }
+    pub fn tick(&mut self) {
+        self.inner.tick();
+    }
+    /// 0 empty, 1 body, 2 head, 3 apple.
+    pub fn cells(&self) -> Vec<u8> {
+        self.inner.cells()
+    }
+    pub fn width(&self) -> u32 {
+        self.inner.width() as u32
+    }
+    pub fn height(&self) -> u32 {
+        self.inner.height() as u32
+    }
+    pub fn score(&self) -> u32 {
+        self.inner.score()
+    }
+    pub fn target(&self) -> u32 {
+        self.inner.target()
+    }
+    pub fn status(&self) -> u8 {
+        self.inner.status() as u8
+    }
+}
+
+#[wasm_bindgen]
+pub struct Knight {
+    inner: crate::games::knight::Knight,
+}
+
+#[wasm_bindgen]
+impl Knight {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> Knight {
+        Knight { inner: crate::games::knight::Knight::new(level, seed) }
+    }
+    pub fn jump(&mut self, to: u32) -> bool {
+        self.inner.jump(to as usize)
+    }
+    pub fn undo(&mut self) -> bool {
+        self.inner.undo()
+    }
+    /// Step number of each square (0 = not visited yet).
+    pub fn order(&self) -> Vec<u16> {
+        self.inner.order().to_vec()
+    }
+    /// Squares the knight can jump to now.
+    pub fn legal(&self) -> Vec<u32> {
+        self.inner.legal().into_iter().map(|i| i as u32).collect()
+    }
+    pub fn current(&self) -> u32 {
+        self.inner.current() as u32
+    }
+    pub fn stuck(&self) -> bool {
+        self.inner.stuck()
+    }
+    pub fn size(&self) -> u32 {
+        self.inner.size() as u32
+    }
+    pub fn steps(&self) -> u32 {
+        self.inner.steps() as u32
+    }
+    pub fn status(&self) -> u8 {
+        self.inner.status() as u8
+    }
+}
+
 // ---- PartyLock dashboard ---------------------------------------------------------------------
 
 #[wasm_bindgen]

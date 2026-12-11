@@ -27,8 +27,25 @@ export class Session {
     this.main = new ApClient(this.core, this.store, this.factory, this.url,
       this.options(slotName, ["HintGame"], ITEMS_NONE, true, { onEvent: () => this.onChange() }));
     await this.main.connect();
+    this.subscribeHints();
     this.onChange();
   }
+
+  /** The server only pushes hint updates to clients that ask: read once, then watch for changes. */
+  private subscribeHints(): void {
+    const { team, slot } = this.main.room.summary();
+    const key = this.core.hintsKey(team, slot);
+    this.main.send(this.core.getPacket([key]));
+    this.main.send(this.core.setNotifyPacket([key]));
+  }
+
+  refreshHints(): void {
+    const { team, slot } = this.main.room.summary();
+    this.main.send(this.core.getPacket([this.core.hintsKey(team, slot)]));
+  }
+
+  /** Hints created through this page since it connected (the server list only shows hints that involve your slot). */
+  hintsWon = 0;
 
   /** Optional: also connects the PartyLock slot (items on, so unlocks arrive) for the side dock. */
   async connectParty(slotName: string): Promise<void> {
@@ -93,16 +110,30 @@ export class Session {
     } finally { c.close(); }
   }
 
-  /** Picks and locks a target. Nothing about the item is shown by the caller until the win. */
+  /** Picks and locks one target. Nothing about the item is shown by the caller until the win. */
   async pick(req: HintRequest): Promise<PickResult> {
+    const r = await this.pickMany(req, 1);
+    return r.targets[0] ? { kind: "locked", target: r.targets[0] } : { kind: "no_candidates", reason: r.reason ?? "Nothing left to hint." };
+  }
+
+  /**
+   * Picks up to `n` different targets for the same request (the expert "three random hints" round). The room is probed
+   * once; after each pick the chosen location counts as hinted so the next pick cannot repeat it.
+   */
+  async pickMany(req: HintRequest, n: number): Promise<{ targets: LockedTarget[]; reason?: string }> {
     const me = this.mySlot;
     const picker = new this.core.Picker(me);
     for (const p of this.players) picker.setName(p.slot, p.alias);
     const plan = this.index ? picker.planWithIndex(req, this.index) : picker.plan(req);
     const room = this.main.room;
-    if (plan.use_connected) picker.setSlotStatus(me, room.checkedIds(), room.missingIds(), room.hintedLocations(me));
+    const status = new Map<number, { checked: number[]; missing: number[]; hinted: number[] }>();
+    const set = (slot: number, checked: number[], missing: number[], hinted: number[]) => {
+      status.set(slot, { checked, missing, hinted });
+      picker.setSlotStatus(slot, checked, missing, hinted);
+    };
+    if (plan.use_connected) set(me, room.checkedIds(), room.missingIds(), room.hintedLocations(me));
     for (const slot of plan.probe_slots) {
-      try { const s = await this.probe(slot); picker.setSlotStatus(slot, s.checked, s.missing, s.hinted); }
+      try { const s = await this.probe(slot); set(slot, s.checked, s.missing, s.hinted); }
       catch { picker.markUnverified(slot); }
     }
     if (plan.needs_scout) {
@@ -112,8 +143,17 @@ export class Session {
         try { picker.setScoutResults(await c.scout(sp.location_ids, 0)); } finally { if (c !== this.main) c.close(); }
       }
     }
-    const seed = Math.floor(Math.random() * 2 ** 52);
-    return this.index ? picker.pickWithIndex(req, this.index, seed) : picker.pick(req, seed);
+    const targets: LockedTarget[] = [];
+    let reason: string | undefined;
+    for (let i = 0; i < n; i++) {
+      const seed = Math.floor(Math.random() * 2 ** 52);
+      const r = this.index ? picker.pickWithIndex(req, this.index, seed) : picker.pick(req, seed);
+      if (r.kind !== "locked") { reason = r.reason; break; }
+      targets.push(r.target);
+      const st = status.get(r.target.finding_slot);
+      if (st) { st.hinted = [...st.hinted, r.target.location_id]; picker.setSlotStatus(r.target.finding_slot, st.checked, st.missing, st.hinted); }
+    }
+    return targets.length ? { targets } : { targets, reason: reason ?? "Nothing left to hint." };
   }
 
   /** After the win: create a real hint through a connection as the slot that owns the location. */
@@ -122,7 +162,11 @@ export class Session {
       const c = t.finding_slot === this.mySlot ? this.main : await this.slotClient(t.finding_slot, ["HintGame"]);
       try {
         const [item] = await c.scout([t.location_id], 2);
-        return item ? { synced: true, item } : { synced: false, reason: "The server returned nothing for that location." };
+        if (!item) return { synced: false, reason: "The server returned nothing for that location." };
+        this.hintsWon++;
+        this.refreshHints();
+        this.onChange();
+        return { synced: true, item };
       } finally { if (c !== this.main) c.close(); }
     } catch (e) {
       return { synced: false, reason: e instanceof Error ? e.message : String(e) };

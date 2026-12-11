@@ -36,7 +36,10 @@ export function Dock({ s }: { s: Session }) {
       </button>
     );
   }
-  const missing = s.partyClient?.room.missingIds() ?? [];
+  const room = s.partyClient?.room;
+  const completeSet = new Set(view?.owners.flatMap((o) => o.slots.flatMap((sl) => sl.complete_ids)) ?? []);
+  // completion checks are claimed per game below, so "Claim gifts" must leave them alone
+  const missing = (room?.missingIds() ?? []).filter((id) => !completeSet.has(id));
   return (
     <aside class="dock" style={{ width }} aria-label="PartyLock panel">
       <div class="dock-grip" role="separator" aria-orientation="vertical" aria-label="Resize panel"
@@ -65,9 +68,18 @@ export function Dock({ s }: { s: Session }) {
               <div class="owner" key={o.owner}>
                 <div class="row"><strong class="grow">{o.owner}</strong><span class="mut">{o.open_count}/{o.total_count} slots</span></div>
                 <div class="bar"><div style={{ width: `${o.total_weight ? (100 * o.open_weight) / o.total_weight : 100}%` }} /></div>
-                <div class="slots">{o.slots.map((sl) => (
-                  <span key={sl.slot} class={sl.open ? "" : "locked"}>{sl.open ? "🔓" : "🔒"} {s.playerName(sl.slot)}</span>
-                ))}</div>
+                <div class="slots">{o.slots.map((sl) => {
+                  const todo = sl.complete_ids.filter((id) => !room?.isChecked(id));
+                  return (
+                    <span key={sl.slot} class={sl.open ? "" : "locked"}>
+                      {sl.open ? "🔓" : "🔒"} {s.playerName(sl.slot)}
+                      {sl.open && sl.complete_ids.length > 0 && (todo.length
+                        ? <button class="mini" aria-label={`Mark ${s.playerName(sl.slot)} complete`}
+                            onClick={() => s.partyClient!.send(s.core.locationChecksPacket(todo))}>Mark complete ({todo.length})</button>
+                        : <b class="ok" title="Completion checks sent"> ✓ done</b>)}
+                    </span>
+                  );
+                })}</div>
               </div>
             ))}
             <div class="row" style={{ marginTop: ".8rem" }}>

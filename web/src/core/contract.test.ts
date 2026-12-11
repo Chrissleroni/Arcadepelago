@@ -1,0 +1,110 @@
+// Contract test: runs the REAL wasm core (built by wasm-pack into web/pkg) and checks the exact JSON
+// shapes the UI relies on. The fake core in the other tests cannot catch a shape mismatch, so this
+// exists for that. It is skipped when web/pkg has not been built; CI builds it first.
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import type { CoreModule } from "./types";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const wasmPath = `${root}pkg/arcade_core_bg.wasm`;
+const have = existsSync(wasmPath);
+
+async function load(): Promise<CoreModule> {
+  const mod = await import(/* @vite-ignore */ `${root}pkg/arcade_core.js`);
+  mod.initSync({ module: readFileSync(wasmPath) });
+  return mod as unknown as CoreModule;
+}
+
+const fx = (n: string) => `${root}../fixtures/${n}`;
+
+describe.skipIf(!have)("real core contract", () => {
+  it("search results are {id, name} objects with numeric ids", async () => {
+    const core = await load();
+    const store = new core.Store();
+    const dp = JSON.parse(readFileSync(fx("AP_test.datapackage.json"), "utf8")).games["Yacht Dice"];
+    store.addGame("Yacht Dice", "x", JSON.stringify(dp));
+    const hits = store.searchItems("Yacht Dice", "dice", null, 5);
+    expect(hits.length).toBeGreaterThan(0);
+    for (const h of hits) { expect(typeof h.id).toBe("number"); expect(typeof h.name).toBe("string"); }
+    expect(store.searchLocations("Yacht Dice", "", null, 3).length).toBe(3);
+  });
+
+  it("an item picked from a real seed locks a target with numeric fields", async () => {
+    const core = await load();
+    const idx = core.Index.fromZip(new Uint8Array(readFileSync(fx("AP_test.zip"))));
+    expect(idx.count()).toBeGreaterThan(0);
+    const ids = idx.itemIdsFor(3);
+    expect(ids.length).toBeGreaterThan(0);
+    const picker = new core.Picker(1);
+    for (const slot of [1, 2, 3, 4]) picker.setSlotStatus(slot, [], null, []);
+    const req = { kind: "selected_item" as const, receiving_slot: 3, item_id: ids[0]! };
+    const plan = picker.planWithIndex(req, idx);
+    expect(Array.isArray(plan.probe_slots)).toBe(true);
+    const r = picker.pickWithIndex(req, idx, 12345);
+    expect(r.kind).toBe("locked");
+    if (r.kind === "locked") {
+      expect(typeof r.target.location_id).toBe("number");
+      expect(typeof r.target.finding_slot).toBe("number");
+      expect(r.target.receiving_slot).toBe(3);
+    }
+  });
+
+  it("random requests and a missing-field request behave", async () => {
+    const core = await load();
+    const picker = new core.Picker(1);
+    const r = picker.pick({ kind: "random", slot: 1 }, 1);
+    expect(["locked", "no_candidates"]).toContain(r.kind);
+    // The failure that shipped once: an undefined id must be an error, not silent.
+    expect(() => picker.pick({ kind: "selected_item", receiving_slot: 1, item_id: undefined as unknown as number }, 1)).toThrow();
+  });
+
+  it("minesweeper hands back a typed array and a status", async () => {
+    const core = await load();
+    const g = new core.Minesweeper(0, 7);
+    expect(g.cells()).toBeInstanceOf(Uint8Array);
+    expect(g.width() * g.height()).toBe(g.cells().length);
+    g.reveal(0, 0);
+    expect([0, 1, 2]).toContain(g.status());
+  });
+
+  it("room.apply returns kind-tagged events", async () => {
+    const core = await load();
+    const room = new core.Room();
+    const ev = room.apply(JSON.stringify([{ cmd: "RoomInfo", version: { major: 0, minor: 6, build: 0, class: "Version" }, seed_name: "S", games: ["G"], datapackage_checksums: { G: "c" }, password: false, hint_cost: 0, tags: [], permissions: {}, location_check_points: 1, generator_version: { major: 0, minor: 6, build: 0, class: "Version" }, time: 0, server_version: { major: 0, minor: 6, build: 0, class: "Version" } }]));
+    expect(ev[0]?.kind).toBe("room_info");
+  });
+
+  it("the four new engines construct at every level and expose the shapes the views read", async () => {
+    const core = await load();
+    for (let level = 0; level < 4; level++) {
+      const m = new core.Memory(level, 7);
+      expect(m.cells()).toBeInstanceOf(Uint8Array);
+      expect(m.cells().length).toBe(m.cols() * m.rows());
+      expect(m.face(0)).toBe(255); // hidden cards never leak their face
+      const l = new core.LightsOut(level, 7);
+      expect(l.cells().length).toBe(l.size() ** 2);
+      const sl = new core.Sliding(level, 7);
+      expect(sl.cells().length).toBe(sl.size() ** 2);
+      const si = new core.Simon(level, 7);
+      expect(si.pattern()).toBeInstanceOf(Uint8Array);
+      expect(si.pattern().length).toBeLessThan(si.target() + 1);
+      expect(si.status()).toBe(0);
+    }
+  });
+
+  it("solitaire, snake and knight's tour expose the shapes their views read", async () => {
+    const core = await load();
+    for (let level = 0; level < 4; level++) {
+      const k = new core.Klondike(level, 5);
+      expect(k.stockLen()).toBe(24);
+      for (let c = 5; c <= 11; c++) { expect(k.pile(c).length).toBe(1); expect(k.hidden(c)).toBe(c - 5); }
+      expect(typeof k.passesLeft()).toBe("number");
+      const s = new core.Snake(level, 5);
+      expect(s.cells().length).toBe(s.width() * s.height());
+      const n = new core.Knight(level, 5);
+      expect(n.order().length).toBe(n.size() ** 2);
+      expect(n.legal().length).toBeGreaterThan(0);
+    }
+  });
+});

@@ -20,7 +20,7 @@ export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } 
     }
     summary() { return { seed_name: "S", team: 0, slot: this.slot, players: [
       { slot: 1, name: "Alex", alias: "Alex", game: "G" }, { slot: 2, name: "Sam", alias: "Sam", game: "G" }], hint_points: 0, checked_count: 0, missing_count: 3, hint_count: 0, connected: true }; }
-    isChecked() { return false; } isHinted() { return false; }
+    isChecked(id: number) { return this.checked.includes(id); } isHinted() { return false; }
     checkedIds() { return this.checked; } missingIds() { return this.missing; }
     hintedLocations() { return []; } gameOf() { return "G"; } slotDataJson() { return opts.noSlotData ? undefined : '{"v":1}'; }
   }
@@ -66,10 +66,50 @@ export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } 
       reveal() { this.st = 1; } toggleFlag() {} chord() {}
       status() { return this.st; } cells() { return new Uint8Array(9).fill(this.st ? 0 : 9); }
       width() { return 3; } height() { return 3; } flagsLeft() { return 1; }
-    }, Party: { fromSlotData: (json: string) => {
+    },
+    Memory: class {
+      st = 0;
+      flip() { this.st = 1; } resolve() {} needsResolve() { return false; }
+      cells() { return new Uint8Array(4); } face() { return 255; } cols() { return 2; } rows() { return 2; }
+      misses() { return 0; } maxMisses() { return 5; } status() { return this.st; }
+    },
+    LightsOut: class {
+      st = 0; n = 0;
+      press() { this.st = 1; this.n++; } cells() { return new Uint8Array(4).fill(this.st ? 0 : 1); }
+      size() { return 2; } presses() { return this.n; } status() { return this.st; }
+    },
+    Sliding: class {
+      st = 0;
+      slide() { this.st = 1; return true; } cells() { return new Uint8Array([1, 2, 3, 0]); }
+      size() { return 2; } moves() { return 0; } status() { return this.st; }
+    },
+    Simon: class {
+      st = 0;
+      pattern() { return new Uint8Array([0]); } input() { this.st = 1; return 1; }
+      round() { return 1; } target() { return 1; } status() { return this.st; }
+    },
+    Klondike: class {
+      st = 0;
+      draw() { this.st = 1; return true; } moveCards() { return false; } canMove() { return false; } toFoundation() { return 0; }
+      pile(id: number) { return id >= 5 ? new Uint8Array([id]) : new Uint8Array(); } hidden() { return 0; }
+      stockLen() { return 24; } drawCount() { return 1; } passesLeft() { return -1; } moves() { return 0; } status() { return this.st; }
+    },
+    Snake: class {
+      st = 0; ticks = 0; turns: number[] = [];
+      turn(d: number) { this.turns.push(d); } tick() { if (++this.ticks >= 2) this.st = 1; }
+      cells() { return new Uint8Array([2, 0, 0, 0, 0, 3, 0, 0, 0]); } width() { return 3; } height() { return 3; }
+      score() { return 0; } target() { return 1; } status() { return this.st; }
+    },
+    Knight: class {
+      st = 0;
+      jump() { this.st = 1; return true; } undo() { return false; }
+      order() { return new Uint16Array([1, 0, 0, 0]); } legal() { return new Uint32Array(this.st ? [] : [3]); }
+      current() { return 0; } stuck() { return false; } size() { return 2; } steps() { return 1; } status() { return this.st; }
+    },
+    Party: { fromSlotData: (json: string) => {
       if (json === "") throw new Error("not party");
       return { applyReceived: () => [], isOpen: () => true, view: () => ({ copies: 2, all_open: false, owners: [
-        { owner: "Alex", slots: [{ slot: 1, open: true, weight: 10 }, { slot: 2, open: false, weight: 20 }], open_count: 1, total_count: 2, open_weight: 10, total_weight: 30 }] }) };
+        { owner: "Alex", slots: [{ slot: 1, open: true, weight: 10, complete_ids: [701, 702] }, { slot: 2, open: false, weight: 20, complete_ids: [711, 712] }], open_count: 1, total_count: 2, open_weight: 10, total_weight: 30 }] }) };
     } },
   };
   return core as unknown as CoreModule;

@@ -18,6 +18,10 @@ async function connect(items: Array<{ item: number; location: number; player: nu
   fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 }
 
+async function startRandom() {
+  fireEvent.click(await screen.findByRole("button", { name: /Random hint/ }));
+}
+
 describe("App", () => {
   it("shows the connect screen once the core has loaded", async () => {
     render(<App load={async () => makeFakeCore()} socket={nodeSocket} />);
@@ -82,6 +86,20 @@ describe("App", () => {
       expect(screen.queryByLabelText("PartyLock panel")).toBeNull();
       expect(screen.getByRole("button", { name: "Open PartyLock panel" }).textContent).toContain("1/2"); // badge survives minimising
     });
+    it("sends one completion check per copy when a game is marked complete, and not for locked games", async () => {
+      await connect();
+      fireEvent.click(await screen.findByRole("button", { name: "Open PartyLock panel" }));
+      fireEvent.input(screen.getByLabelText("PartyLock slot name"), { target: { value: "Party" } });
+      fireEvent.click(screen.getByRole("button", { name: "Connect PartyLock" }));
+      const buttons = await screen.findAllByRole("button", { name: /^Mark .* complete$/ });
+      expect(buttons.length).toBe(1); // slot 2 is still locked
+      fireEvent.click(buttons[0]!);
+      await waitFor(() => {
+        const sent = server!.received.filter((p) => p.cmd === "LocationChecks");
+        expect(sent.length).toBe(1);
+        expect(sent[0]!.locations).toEqual([701, 702]);
+      });
+    });
     it("remembers open state and width across a reload", async () => {
       localStorage.setItem("dock", "open"); localStorage.setItem("dockw", "500");
       await connect();
@@ -94,6 +112,122 @@ describe("App", () => {
       fireEvent.input(screen.getByLabelText("PartyLock slot name"), { target: { value: "Alex" } });
       fireEvent.click(screen.getByRole("button", { name: "Connect PartyLock" }));
       expect(await screen.findByText(/not a PartyLock slot/)).toBeTruthy();
+    });
+  });
+
+  describe("hint counters", () => {
+    it("subscribes to the hint list on connect, so the server pushes hint changes", async () => {
+      await connect();
+      await screen.findByRole("status");
+      await waitFor(() => {
+        const cmds = server!.received.map((p) => p.cmd);
+        expect(cmds).toContain("Get");
+        expect(cmds).toContain("SetNotify");
+      });
+      const get = server!.received.find((p) => p.cmd === "Get") as { keys: string[] };
+      expect(get.keys).toEqual(["_read_hints_0_1"]);
+    });
+    it("counts hints won on this page, and says what the other numbers mean", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      expect((await screen.findByRole("status")).textContent).toMatch(/Hints won here: 0/);
+      await startRandom();
+      fireEvent.click((await waitFor(() => { const c = document.querySelectorAll(".cell"); expect(c.length).toBe(9); return c; }))[0]!);
+      await screen.findByText("You won!");
+      expect(screen.getByRole("status").textContent).toMatch(/Hints won here: 1/);
+      expect(screen.getByRole("status").textContent).toMatch(/Your locations left/);
+    });
+  });
+
+  describe("games", () => {
+    const chooseGame = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+    it("offers every game and remembers the choice", async () => {
+      await connect();
+      await screen.findByRole("radiogroup", { name: "Game" });
+      for (const n of ["Minesweeper", "Memory match", "Lights Out", "Sliding puzzle", "Simon", "Solitaire", "Snake", "Knight's tour"]) expect(screen.getByRole("radio", { name: n })).toBeTruthy();
+      chooseGame("Lights Out");
+      expect(localStorage.getItem("game")).toBe("lightsout");
+    });
+    it.each([
+      ["Memory match", ".tile.card-0"],
+      ["Lights Out", ".tile.light"],
+      ["Sliding puzzle", ".tile.slide"],
+    ])("plays %s through to a hint", async (name, sel) => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame(name);
+      await startRandom();
+      const tiles = await waitFor(() => { const t = document.querySelectorAll(sel); expect(t.length).toBeGreaterThan(0); return t; });
+      fireEvent.click(tiles[tiles.length - 1] as HTMLElement); // the last tile is never the disabled blank
+      expect(await screen.findByText("You won!")).toBeTruthy();
+      expect(screen.getByText(/Hint saved on the server/)).toBeTruthy();
+    });
+    it("plays Solitaire: tapping a card picks it up, drawing from the stock wins in the fake", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Solitaire");
+      await startRandom();
+      const card = await screen.findByLabelText("6 of spades"); // the fake deals card id = column id
+      fireEvent.click(card);
+      expect(screen.getByLabelText("6 of spades").className).toContain("picked");
+      fireEvent.click(screen.getByRole("button", { name: "Stock" }));
+      expect(await screen.findByText("You won!")).toBeTruthy();
+    });
+    it("plays Snake: starts on a button press, ticks, and wins", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Snake");
+      await startRandom();
+      fireEvent.click(await screen.findByRole("button", { name: "Right" }));
+      expect(await screen.findByText("You won!", {}, { timeout: 3000 })).toBeTruthy();
+    });
+    it("plays the knight's tour by jumping to a lit square", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Knight's tour");
+      await startRandom();
+      fireEvent.click(await screen.findByRole("button", { name: "Legal jump" }));
+      expect(await screen.findByText("You won!")).toBeTruthy();
+    });
+    it("plays Simon after the pattern has been shown", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Simon");
+      await startRandom();
+      await screen.findByText("Your turn", {}, { timeout: 4000 });
+      fireEvent.click(screen.getByRole("button", { name: "Coral pad" }));
+      expect(await screen.findByText("You won!")).toBeTruthy();
+    });
+    it("expert level gives three hints for one win", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      fireEvent.click(await screen.findByRole("button", { name: /Expert: 3 random hints/ }));
+      fireEvent.click((await waitFor(() => { const c = document.querySelectorAll(".cell"); expect(c.length).toBe(9); return c; }))[0]!);
+      await screen.findByText("You won!");
+      expect(screen.getAllByText(/Hint saved on the server/).length).toBe(3);
+      expect(server!.received.filter((p) => p.cmd === "LocationScouts" && p.create_as_hint === 2).length).toBe(3);
+      expect(screen.getByRole("status").textContent).toMatch(/Hints won here: 3/);
+    });
+  });
+
+  describe("zoom", () => {
+    it("keeps cells one size and lets the player zoom in and out", async () => {
+      await connect();
+      await startRandom();
+      const frame = await waitFor(() => { const f = document.querySelector(".zoomframe") as HTMLElement; expect(f).toBeTruthy(); return f; });
+      expect(frame.style.getPropertyValue("--cell")).toBe("34px");
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      expect(frame.style.getPropertyValue("--cell")).toBe("43px");
+      fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+      fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+      expect(frame.style.getPropertyValue("--cell")).toBe("26px");
+      fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
+      expect(frame.style.getPropertyValue("--cell")).toBe("34px");
+      expect(localStorage.getItem("zoom")).toBe("1");
+    });
+    it("does not change the cell size between small and large boards", async () => {
+      await connect();
+      fireEvent.click(await screen.findByRole("button", { name: /Random progression/ })); // 16x16, a bigger board
+      const frame = await waitFor(() => { const f = document.querySelector(".zoomframe") as HTMLElement; expect(f).toBeTruthy(); return f; });
+      expect(frame.style.getPropertyValue("--cell")).toBe("34px");
     });
   });
 });

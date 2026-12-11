@@ -63,10 +63,18 @@ def check(variant, seed, tmp):
         assert len({h for h, _ in hs}) >= min(copies, 2), "copies should spread over worlds (3rd copy may reuse when few worlds are open)"
         assert all(h != party for h, _ in hs)
     # slot_data must not leak where keys are: only the documented keys are present
-    assert set(sd) == {"version", "unlock_id_base", "owners", "starting_slots", "locked_slots", "weights", "copies", "owner_pace"}
+    assert set(sd) == {"version", "unlock_id_base", "owners", "starting_slots", "locked_slots", "weights", "copies", "completion_id_base", "completion_stride", "owner_pace"}
     assert set(sd["starting_slots"]).isdisjoint(sd["locked_slots"])
     for o, ss in sd["owners"].items():
         assert any(s in sd["starting_slots"] for s in ss), "owner with nothing unlocked at start"
+    # one completion check per copy for every game, all in the PartyLock slot, none holding an unlock key
+    cb, cs = sd["completion_id_base"], sd["completion_stride"]
+    want = {cb + p * cs + n for ps in sd["owners"].values() for p in ps for n in range(1, copies + 1)}
+    have = {loc for loc in d["locations"][party] if loc >= cb}
+    assert have == want, (sorted(have ^ want))
+    for loc in want:
+        item, recv, flags = d["locations"][party][loc]
+        assert not (flags & 1), "completion checks must not hold progression"
     return sd, placed
 
 
@@ -81,3 +89,4 @@ if __name__ == "__main__":
     a = check("copies_2", 7, tmp)[1]; b = check("copies_2", 7, tmp)[1]
     assert a == b, "same seed must give same placement"
     print("deterministic ok")
+    

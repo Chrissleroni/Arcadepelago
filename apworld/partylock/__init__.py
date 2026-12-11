@@ -16,6 +16,9 @@ GAME = "PartyLock"
 MAX_SLOTS = 255
 UNLOCK_ID_BASE = 7_340_000
 GIFT_ID_BASE = 7_341_000
+COMPLETE_ID_BASE = 7_350_000   # location id = base + slot * COMPLETE_STRIDE + n, n = 1..copies
+COMPLETE_STRIDE = 16
+TOKEN = "Completion Token"
 
 
 class PartyLockItem(Item):
@@ -40,8 +43,13 @@ class PartyLockWorld(World):
     options_dataclass = PartyLockOptions
     options: PartyLockOptions
     topology_present = False
-    item_name_to_id = {f"Unlock Slot {n}": UNLOCK_ID_BASE + n for n in range(1, MAX_SLOTS + 1)}
-    location_name_to_id = {f"Gift {n}": GIFT_ID_BASE + n for n in range(1, 1001)}
+    item_name_to_id = {**{f"Unlock Slot {n}": UNLOCK_ID_BASE + n for n in range(1, MAX_SLOTS + 1)},
+                       TOKEN: UNLOCK_ID_BASE + 1000}
+    location_name_to_id = {
+        **{f"Gift {n}": GIFT_ID_BASE + n for n in range(1, 1001)},
+        **{f"Complete Slot {s} #{n}": COMPLETE_ID_BASE + s * COMPLETE_STRIDE + n
+           for s in range(1, MAX_SLOTS + 1) for n in range(1, COMPLETE_STRIDE)},
+    }
 
     # ---- generation state
     owners: dict[str, list[int]]
@@ -110,9 +118,23 @@ class PartyLockWorld(World):
             loc = PartyLockLocation(self.player, f"Gift {i}", GIFT_ID_BASE + i, menu)
             loc.item_rule = lambda item: not item.advancement
             menu.locations.append(loc)
+        # One completion check per copy for every game: finishing a game pays out `copies` checks.
+        # They are claimed by the player (honor system) from the dock and hold non-progression items only.
+        self.n_completion = 0
+        for ps in self.owners.values():
+            for p in ps:
+                for n in range(1, self.copies + 1):
+                    loc = PartyLockLocation(self.player, f"Complete Slot {p} #{n}",
+                                            COMPLETE_ID_BASE + p * COMPLETE_STRIDE + n, menu)
+                    loc.item_rule = lambda item: not item.advancement
+                    menu.locations.append(loc)
+                    self.n_completion += 1
 
     def create_items(self) -> None:
-        pass  # unlock items are placed directly in stage_pre_fill
+        # unlock items are placed directly in stage_pre_fill; the completion checks need items of
+        # their own so the location and item counts still match.
+        for _ in range(self.n_completion):
+            self.multiworld.itempool.append(self.create_item(TOKEN))
 
     def set_rules(self) -> None:
         self.multiworld.completion_condition[self.player] = lambda state: True
@@ -137,10 +159,11 @@ class PartyLockWorld(World):
         return changed
 
     def create_item(self, name: str) -> Item:
-        return PartyLockItem(name, ItemClassification.progression, self.item_name_to_id[name], self.player)
+        cls = ItemClassification.filler if name == TOKEN else ItemClassification.progression
+        return PartyLockItem(name, cls, self.item_name_to_id[name], self.player)
 
     def get_filler_item_name(self) -> str:
-        return "Unlock Slot 1"
+        return TOKEN
 
     # ---- cross-world staging hooks (class level, called once for the whole multiworld)
     @classmethod
@@ -232,5 +255,7 @@ class PartyLockWorld(World):
             "locked_slots": sorted(p for ps in self.owners.values() for p in ps if p not in self.starting),
             "weights": {str(p): w for p, w in weights.items()},
             "copies": self.copies,
+            "completion_id_base": COMPLETE_ID_BASE,
+            "completion_stride": COMPLETE_STRIDE,
             "owner_pace": {n: float(v) for n, v in self.options.owner_pace.value.items()},
         }

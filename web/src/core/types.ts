@@ -42,7 +42,7 @@ export interface RoomSummary {
   hint_points: number; checked_count: number; missing_count: number; hint_count: number; connected: boolean;
 }
 
-export interface PartySlotView { slot: number; open: boolean; weight: number }
+export interface PartySlotView { slot: number; open: boolean; weight: number; complete_ids: number[] }
 export interface PartyOwnerView {
   owner: string; slots: PartySlotView[]; open_count: number; total_count: number; open_weight: number; total_weight: number;
 }
@@ -97,6 +97,29 @@ export interface MinesweeperApi {
   height(): number;
   flagsLeft(): number;
 }
+export interface MemoryApi {
+  flip(i: number): void; resolve(): void; needsResolve(): boolean;
+  cells(): Uint8Array; face(i: number): number; cols(): number; rows(): number;
+  misses(): number; maxMisses(): number; status(): number;
+}
+export interface LightsOutApi { press(i: number): void; cells(): Uint8Array; size(): number; presses(): number; status(): number }
+export interface SlidingApi { slide(i: number): boolean; cells(): Uint8Array; size(): number; moves(): number; status(): number }
+export interface SimonApi { pattern(): Uint8Array; input(pad: number): number; round(): number; target(): number; status(): number }
+
+export interface KlondikeApi {
+  draw(): boolean; moveCards(from: number, to: number, count: number): boolean; canMove(from: number, to: number, count: number): boolean;
+  toFoundation(from: number): number; pile(id: number): Uint8Array; hidden(id: number): number;
+  stockLen(): number; drawCount(): number; passesLeft(): number; moves(): number; status(): number;
+}
+export interface SnakeApi {
+  turn(dir: number): void; tick(): void; cells(): Uint8Array; width(): number; height(): number;
+  score(): number; target(): number; status(): number;
+}
+export interface KnightApi {
+  jump(to: number): boolean; undo(): boolean; order(): Uint16Array; legal(): Uint32Array;
+  current(): number; stuck(): boolean; size(): number; steps(): number; status(): number;
+}
+
 export interface PartyApi {
   applyReceived(itemIds: number[]): number[];
   isOpen(slot: number): boolean;
@@ -122,6 +145,13 @@ export interface CoreModule {
     fromZipSpoiler(bytes: Uint8Array, seedName: string, store: StoreApi, slots: unknown): IndexApi;
   };
   Picker: new (connectedSlot: number) => PickerApi;
-  Minesweeper: new (tier: number, seed: number) => MinesweeperApi;
+  Minesweeper: new (level: number, seed: number) => MinesweeperApi;
+  Memory: new (level: number, seed: number) => MemoryApi;
+  LightsOut: new (level: number, seed: number) => LightsOutApi;
+  Sliding: new (level: number, seed: number) => SlidingApi;
+  Simon: new (level: number, seed: number) => SimonApi;
+  Klondike: new (level: number, seed: number) => KlondikeApi;
+  Snake: new (level: number, seed: number) => SnakeApi;
+  Knight: new (level: number, seed: number) => KnightApi;
   Party: { fromSlotData(json: string): PartyApi };
 }

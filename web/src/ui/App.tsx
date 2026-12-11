@@ -3,15 +3,19 @@ import { Session } from "../app/session";
 import { resolveWin, type WinCard } from "../app/resolveWin";
 import { store as prefs } from "../app/storage";
 import { loadCore } from "../core/load";
-import type { CoreModule, HintRequest, LockedTarget, SearchHit, Tier } from "../core/types";
+import type { CoreModule, HintRequest, LockedTarget, SearchHit } from "../core/types";
 import { parseAddress } from "../net/address";
 import { browserSocket, type SocketFactory } from "../net/socket";
-import { Minesweeper } from "./Minesweeper";
 import { Dock } from "./Dock";
+import { GAMES, type GameDef, type Level, gameById } from "./games/registry";
 
 type Screen = "connect" | "home" | "play" | "result";
-const TIER_NAME: Record<Tier, string> = { random: "Random hint", random_progression: "Random progression hint", selected: "Chosen hint" };
-const TIER_LEVEL: Record<Tier, 0 | 1 | 2> = { random: 0, random_progression: 1, selected: 2 };
+type Mode = "random" | "random_progression" | "selected" | "triple";
+const MODE_NAME: Record<Mode, string> = { random: "Random hint", random_progression: "Random progression hint", selected: "Chosen hint", triple: "Expert: three random hints" };
+const MODE_LEVEL: Record<Mode, Level> = { random: 0, random_progression: 1, selected: 2, triple: 3 };
+
+interface Round { mode: Mode; targets: LockedTarget[]; game: GameDef }
+type Result = WinCard & { synced: boolean; reason?: string };
 
 export interface AppProps { load?: () => Promise<CoreModule>; socket?: SocketFactory }
 
@@ -21,12 +25,26 @@ export function App({ load = loadCore, socket = browserSocket }: AppProps = {}) 
   const [s, setS] = useState<Session>();
   const [, setTick] = useState(0);
   const [screen, setScreen] = useState<Screen>("connect");
-  const [target, setTarget] = useState<{ t: LockedTarget; tier: Tier }>();
-  const [card, setCard] = useState<WinCard & { synced: boolean; reason?: string }>();
-  const [round, setRound] = useState(0);
+  const [round, setRound] = useState<Round>();
+  const [cards, setCards] = useState<Result[]>([]);
+  const [board, setBoard] = useState(0);
+  const [claiming, setClaiming] = useState(false);
 
   useEffect(() => { load().then(setCore, (e) => setCoreErr(String(e))); }, []);
 
+  async function won() {
+    if (!s || !round || claiming) return;
+    setClaiming(true);
+    const out: Result[] = [];
+    for (const t of round.targets) {
+      const r = await s.createHint(t);
+      out.push({ ...resolveWin(s.store, s.players, t, r.item), synced: r.synced, reason: r.reason });
+    }
+    setCards(out); setClaiming(false); setScreen("result");
+  }
+
+  const sum = s && screen !== "connect" ? s.main.room.summary() : undefined;
+  const View = round?.game.View;
   return (
     <div class="shell">
       <div class="page">
@@ -39,10 +57,10 @@ export function App({ load = loadCore, socket = browserSocket }: AppProps = {}) 
         {s && screen !== "connect" && <button class="secondary push" onClick={() => { s.close(); setS(undefined); setScreen("connect"); }}>Disconnect</button>}
       </header>
       <main>
-      {s && screen !== "connect" && (
+      {s && sum && (
         <p class="logline" role="status">
           <span>Logged in as <strong>{s.playerName(s.mySlot)}</strong></span>
-          <span>{s.main.room.summary().missing_count} locations left · {s.main.room.summary().hint_count} hints</span>
+          <span>Your locations left: {sum.missing_count} · Hints won here: {s.hintsWon} · Hints on the server for you: {sum.hint_count}</span>
         </p>
       )}
       {coreErr && <div class="card err">Could not load the game engine: {coreErr}</div>}
@@ -51,30 +69,32 @@ export function App({ load = loadCore, socket = browserSocket }: AppProps = {}) 
         sess.onChange = () => setTick((n) => n + 1);
         setS(sess); setScreen("home");
       }} />}
-      {core && s && screen === "home" && <Home s={s} onPicked={(t, tier) => { setTarget({ t, tier }); setRound((r) => r + 1); setScreen("play"); }} />}
-      {core && s && target && screen === "play" && (
+      {core && s && screen === "home" && <Home s={s} onPicked={(targets, mode, game) => { setRound({ mode, targets, game }); setBoard((r) => r + 1); setScreen("play"); }} />}
+      {core && s && round && View && screen === "play" && (
         <div class="card">
-          <h2>{TIER_NAME[target.tier]}</h2>
-          <p class="mut">Win to reveal what is at one location in {s.playerName(target.t.finding_slot)}'s world. The target is already locked, so a loss only costs a new board.</p>
-          <Minesweeper key={round} core={core} tier={TIER_LEVEL[target.tier]}
-            onWin={async () => {
-              const r = await s.createHint(target.t);
-              const c = resolveWin(s.store, s.players, target.t, r.item);
-              setCard({ ...c, synced: r.synced, reason: r.reason }); setScreen("result");
-            }}
-            onLose={() => { /* keep the screen; offer retry below */ }} />
-          <div class="row"><button class="secondary" onClick={() => setRound((r) => r + 1)}>New board</button>
+          <h2>{MODE_NAME[round.mode]} · {round.game.name}</h2>
+          <p class="mut">
+            {round.targets.length > 1 ? `Win to reveal ${round.targets.length} hints` : `Win to reveal what is at one location in ${s.playerName(round.targets[0]!.finding_slot)}'s world`}.
+            {" "}The targets are already locked, so a loss only costs a new board.
+          </p>
+          <View key={board} core={core} level={MODE_LEVEL[round.mode]} onWin={won} />
+          {claiming && <p class="mut">Claiming your hint…</p>}
+          <div class="row"><button class="secondary" onClick={() => setBoard((r) => r + 1)}>New board</button>
             <button class="secondary" onClick={() => setScreen("home")}>Give up</button></div>
         </div>
       )}
-      {screen === "result" && card && (
+      {screen === "result" && cards.length > 0 && (
         <div class="card win">
           <h1>You won!</h1>
-          <p class="hint-text"><span class={card.kind}>{card.itemName}</span> for <strong>{card.receiverName}</strong> is at <strong>{card.locationName}</strong> in <strong>{card.finderName}</strong>'s world. <span class={`pill ${card.kind}`}>{card.kind}</span></p>
-          {card.synced ? <p class="ok">Hint saved on the server.</p>
-            : <p class="err">The server hint could not be created ({card.reason}). Share it by hand below.</p>}
+          {cards.map((card, i) => (
+            <div key={i} style={{ marginBottom: ".9rem" }}>
+              <p class="hint-text"><span class={card.kind}>{card.itemName}</span> for <strong>{card.receiverName}</strong> is at <strong>{card.locationName}</strong> in <strong>{card.finderName}</strong>'s world. <span class={`pill ${card.kind}`}>{card.kind}</span></p>
+              {card.synced ? <p class="ok">Hint saved on the server.</p>
+                : <p class="err">The server hint could not be created ({card.reason}). Share it by hand below.</p>}
+            </div>
+          ))}
           <div class="row" style={{ justifyContent: "center" }}>
-            <button onClick={() => navigator.clipboard?.writeText(card.discord)}>Copy for Discord</button>
+            <button onClick={() => navigator.clipboard?.writeText(cards.map((c) => c.discord).join("\n"))}>Copy for Discord</button>
             <button class="secondary" onClick={() => setScreen("home")}>Back to the arcade</button>
           </div>
         </div>
@@ -122,45 +142,58 @@ function Connect({ core, socket, onReady }: { core: CoreModule; socket: SocketFa
   );
 }
 
-function Home({ s, onPicked }: { s: Session; onPicked: (t: LockedTarget, tier: Tier) => void }) {
+function Home({ s, onPicked }: { s: Session; onPicked: (t: LockedTarget[], mode: Mode, game: GameDef) => void }) {
   const others = s.players;
   const [slot, setSlot] = useState(s.mySlot);
+  const [gameId, setGameId] = useState(gameById(prefs.get("game")).id);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const zipMode = !!s.index;
-  const game = others.find((p) => p.slot === slot)?.game ?? "";
+  const def = gameById(gameId);
+  const apGame = others.find((p) => p.slot === slot)?.game ?? "";
 
   useEffect(() => {
     if (query.trim().length < 2) return setHits([]);
     setHits(zipMode
-      ? s.store.searchItems(game, query, s.index!.itemIdsFor(slot), 12)
-      : s.store.searchLocations(game, query, s.main.room.missingIds().length && slot === s.mySlot ? s.main.room.missingIds() : null, 12));
+      ? s.store.searchItems(apGame, query, s.index!.itemIdsFor(slot), 12)
+      : s.store.searchLocations(apGame, query, s.main.room.missingIds().length && slot === s.mySlot ? s.main.room.missingIds() : null, 12));
   }, [query, slot]);
 
-  async function run(req: HintRequest, tier: Tier) {
+  async function run(req: HintRequest, mode: Mode) {
     setBusy(true); setMsg("");
     try {
-      const r = await s.pick(req);
-      if (r.kind === "locked") onPicked(r.target, tier); else setMsg(r.reason);
+      const r = await s.pickMany(req, mode === "triple" ? 3 : 1);
+      if (r.targets.length) onPicked(r.targets, mode, def);
+      else setMsg(r.reason ?? "Nothing left to hint.");
     } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
+  const lvl = def.levels;
   return (
     <div>
       <div class="card">
+        <h2>Pick a game</h2>
+        <div class="chips" role="radiogroup" aria-label="Game">
+          {GAMES.map((g) => (
+            <button key={g.id} role="radio" aria-checked={g.id === gameId} class={`chip ${g.id === gameId ? "on" : ""}`}
+                    onClick={() => { setGameId(g.id); prefs.set("game", g.id); }}>{g.name}</button>
+          ))}
+        </div>
+        <p class="mut">{def.blurb}</p>
         <label for="f-for">Hint for</label>
         <select id="f-for" value={slot} onChange={(e) => { setSlot(Number(e.currentTarget.value)); setHits([]); }}>
           {others.map((p) => <option key={p.slot} value={p.slot}>{p.alias} ({p.game})</option>)}
         </select>
         <div class="tiers">
-          <button class="tier" disabled={busy} onClick={() => run({ kind: "random", slot }, "random")}>Random hint<small>9×9 minesweeper</small></button>
-          <button class="tier" disabled={busy} onClick={() => run({ kind: "random_progression", slot }, "random_progression")}>Random progression<small>16×16 minesweeper</small></button>
+          <button class="tier" disabled={busy} onClick={() => run({ kind: "random", slot }, "random")}>Random hint<small>{lvl[0]}</small></button>
+          <button class="tier" disabled={busy} onClick={() => run({ kind: "random_progression", slot }, "random_progression")}>Random progression<small>{lvl[1]}</small></button>
+          <button class="tier expert" disabled={busy} onClick={() => run({ kind: "random", slot }, "triple")}>Expert: 3 random hints<small>{lvl[3]}</small></button>
         </div>
       </div>
       <div class="card">
-        <h2>{zipMode ? "Choose an item" : "Choose a location"} (expert)</h2>
-        <input type="text" placeholder={zipMode ? "Search items this player still needs" : "Search locations"} value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
+        <h2>{zipMode ? "Choose an item" : "Choose a location"} · hard ({lvl[2]})</h2>
+        <input type="text" aria-label="Search" placeholder={zipMode ? "Search items this player still needs" : "Search locations"} value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
         {hits.map((h) => (
           <div class="row" key={h.id} style={{ marginTop: 6 }}>
             <span class="grow">{h.name}</span>

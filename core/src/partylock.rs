@@ -8,8 +8,10 @@
 //! { "version": 1, "unlock_id_base": 7340000,
 //!   "owners": {"Alex": [1, 2, 3], "Sam": [4, 5, 6]},
 //!   "starting_slots": [1, 4], "locked_slots": [2, 3, 5, 6],
-//!   "weights": {"1": 25, "2": 91}, "copies": 2, "owner_pace": {"Alex": 2, "Sam": 1} }
+//!   "weights": {"1": 25, "2": 91}, "copies": 2, "owner_pace": {"Alex": 2, "Sam": 1},
+//!   "completion_id_base": 7350000, "completion_stride": 16 }
 //! ```
+//! Finishing game N pays `copies` completion checks: ids `completion_id_base + N * completion_stride + 1..=copies`.
 //! Receiving item id `unlock_id_base + N` opens slot N. Any copy opens it; later copies change nothing.
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +31,11 @@ struct SlotData {
     weights: HashMap<String, u64>,
     #[serde(default)]
     copies: u32,
+    /// Completion check ids are `completion_id_base + slot * completion_stride + n` for n in 1..=copies.
+    #[serde(default)]
+    completion_id_base: i64,
+    #[serde(default)]
+    completion_stride: i64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -36,6 +43,8 @@ pub struct SlotView {
     pub slot: u32,
     pub open: bool,
     pub weight: u64,
+    /// The location ids that finishing this game pays out (one per unlock copy). Empty for older seeds.
+    pub complete_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -87,6 +96,16 @@ impl PartyState {
         newly
     }
 
+    /// Ids of the completion checks of one game: one per unlock copy.
+    pub fn complete_ids(&self, slot: u32) -> Vec<i64> {
+        if self.data.completion_id_base == 0 {
+            return Vec::new();
+        }
+        (1..=self.data.copies.max(1) as i64)
+            .map(|n| self.data.completion_id_base + slot as i64 * self.data.completion_stride + n)
+            .collect()
+    }
+
     pub fn is_open(&self, slot: u32) -> bool {
         self.open.contains(&slot)
     }
@@ -99,7 +118,12 @@ impl PartyState {
             .map(|(owner, slots)| {
                 let views: Vec<SlotView> = slots
                     .iter()
-                    .map(|s| SlotView { slot: *s, open: self.open.contains(s), weight: self.data.weights.get(&s.to_string()).copied().unwrap_or(0) })
+                    .map(|s| SlotView {
+                        slot: *s,
+                        open: self.open.contains(s),
+                        weight: self.data.weights.get(&s.to_string()).copied().unwrap_or(0),
+                        complete_ids: self.complete_ids(*s),
+                    })
                     .collect();
                 OwnerView {
                     owner: owner.clone(),
@@ -167,6 +191,24 @@ mod tests {
         assert!(!s.view().all_open);
         s.apply_received(&[BASE + 6]);
         assert!(s.view().all_open);
+    }
+
+    #[test]
+    fn completion_ids_are_one_per_copy() {
+        let p = PartyState::from_slot_data(
+            r#"{"version":1,"unlock_id_base":7340000,"owners":{"A":[1,2]},"starting_slots":[1],"locked_slots":[2],
+                "weights":{},"copies":3,"completion_id_base":7350000,"completion_stride":16}"#,
+        )
+        .unwrap();
+        assert_eq!(p.complete_ids(2), vec![7_350_033, 7_350_034, 7_350_035]);
+        let v = p.view();
+        assert_eq!(v.owners[0].slots[0].complete_ids, vec![7_350_017, 7_350_018, 7_350_019]);
+    }
+
+    #[test]
+    fn old_seeds_without_completion_data_have_no_completion_ids() {
+        let p = PartyState::from_slot_data(r#"{"version":1,"unlock_id_base":7340000,"owners":{"A":[1]},"copies":2}"#).unwrap();
+        assert!(p.complete_ids(1).is_empty());
     }
 
     #[test]
