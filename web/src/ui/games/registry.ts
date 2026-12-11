@@ -1,12 +1,12 @@
 import type { ComponentType } from "preact";
-import { Klondike } from "./Klondike";
-import { KnightTour } from "./KnightTour";
-import { LightsOut } from "./LightsOut";
-import { Memory } from "./Memory";
-import { Minesweeper } from "./Minesweeper";
-import { Simon } from "./Simon";
-import { Snake } from "./Snake";
-import { Sliding } from "./Sliding";
+import { Klondike } from "./klondike";
+import { KnightTour } from "./knighttour";
+import { LightsOut } from "./lightsout";
+import { Memory } from "./memory";
+import { Minesweeper } from "./minesweeper";
+import { Simon } from "./simon";
+import { Snake } from "./snake";
+import { Sliding } from "./sliding";
 import type { GameProps } from "./ZoomFrame";
 
 export type GameId = "minesweeper" | "memory" | "lightsout" | "sliding" | "simon" | "klondike" | "snake" | "knight";
