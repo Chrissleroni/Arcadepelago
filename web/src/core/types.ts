@@ -1,0 +1,127 @@
+// Hand-written mirror of the Rust core's JSON shapes (core/src/*.rs). Keep in sync with the tests in core/.
+export type Tier = "random" | "random_progression" | "selected";
+
+export type HintRequest =
+  | { kind: "random"; slot: number }
+  | { kind: "random_progression"; slot: number }
+  | { kind: "selected_location"; slot: number; location_id: number }
+  | { kind: "selected_item"; receiving_slot: number; item_id: number };
+
+export interface LockedTarget {
+  tier: Tier;
+  finding_slot: number;
+  location_id: number;
+  receiving_slot: number | null;
+  item_id: number | null;
+  item_flags: number | null;
+}
+
+export type PickResult =
+  | { kind: "locked"; target: LockedTarget }
+  | { kind: "no_candidates"; reason: string };
+
+export interface PickPlan { use_connected: boolean; probe_slots: number[]; needs_scout: boolean }
+export interface ScoutPlan { slot: number; location_ids: number[] }
+export interface NetworkItem { item: number; location: number; player: number; flags: number }
+export interface DataPackageGame { game: string; checksum: string; json: string }
+
+export type CoreEvent =
+  | { kind: "room_info"; seed_name: string; games: string[]; checksums: Record<string, string>; password: boolean; hint_cost: number }
+  | { kind: "data_package"; games: DataPackageGame[] }
+  | { kind: "connected" }
+  | { kind: "refused"; errors: string[] }
+  | { kind: "location_info"; items: NetworkItem[] }
+  | { kind: "received_items"; index: number; items: NetworkItem[] }
+  | { kind: "checked_changed" }
+  | { kind: "hints_changed" }
+  | { kind: "players_changed" };
+
+export interface PlayerSummary { slot: number; name: string; alias: string; game: string }
+export interface RoomSummary {
+  seed_name: string; team: number; slot: number; players: PlayerSummary[];
+  hint_points: number; checked_count: number; missing_count: number; hint_count: number; connected: boolean;
+}
+
+export interface PartySlotView { slot: number; open: boolean; weight: number }
+export interface PartyOwnerView {
+  owner: string; slots: PartySlotView[]; open_count: number; total_count: number; open_weight: number; total_weight: number;
+}
+export interface PartyView { owners: PartyOwnerView[]; copies: number; all_open: boolean }
+
+export interface SearchHit { id: number; name: string }
+
+// Class shapes exported by wasm-bindgen (see core/src/wasm.rs). Ids cross the boundary as plain numbers.
+export interface StoreApi {
+  missingGames(games: string[], checksums: Record<string, string>): string[];
+  addGame(game: string, checksum: string, json: string): void;
+  hasGame(game: string): boolean;
+  itemName(game: string, id: number): string | undefined;
+  locationName(game: string, id: number): string | undefined;
+  searchItems(game: string, query: string, allowed: number[] | null, limit: number): SearchHit[];
+  searchLocations(game: string, query: string, allowed: number[] | null, limit: number): SearchHit[];
+}
+export interface RoomApi {
+  apply(raw: string): CoreEvent[];
+  summary(): RoomSummary;
+  isChecked(id: number): boolean;
+  isHinted(findingSlot: number, location: number): boolean;
+  checkedIds(): number[];
+  missingIds(): number[];
+  hintedLocations(findingSlot: number): number[];
+  gameOf(slot: number): string | undefined;
+  slotDataJson(): string | undefined;
+}
+export interface IndexApi {
+  seedName(): string;
+  count(): number;
+  itemIdsFor(receivingSlot: number): number[];
+}
+export interface PickerApi {
+  setName(slot: number, name: string): void;
+  setSlotStatus(slot: number, checked: number[], missing: number[] | null, hinted: number[]): void;
+  markUnverified(slot: number): void;
+  setScoutResults(items: NetworkItem[]): void;
+  plan(request: HintRequest): PickPlan;
+  planWithIndex(request: HintRequest, index: IndexApi): PickPlan;
+  scoutPlan(request: HintRequest): ScoutPlan | null;
+  pick(request: HintRequest, seed: number): PickResult;
+  pickWithIndex(request: HintRequest, index: IndexApi, seed: number): PickResult;
+}
+export interface MinesweeperApi {
+  reveal(x: number, y: number): void;
+  toggleFlag(x: number, y: number): void;
+  chord(x: number, y: number): void;
+  status(): number; // 0 playing, 1 won, 2 lost
+  cells(): Uint8Array;
+  width(): number;
+  height(): number;
+  flagsLeft(): number;
+}
+export interface PartyApi {
+  applyReceived(itemIds: number[]): number[];
+  isOpen(slot: number): boolean;
+  view(): PartyView;
+}
+
+export interface CoreModule {
+  coreVersion(): string;
+  connectPacket(name: string, password: string | undefined, uuid: string, major: number, minor: number, tags: string[], itemsHandling: number, slotData: boolean): string;
+  getDataPackagePacket(games: string[]): string;
+  scoutsPacket(ids: number[], createAsHint: number): string;
+  scoutBatchCount(idCount: number): number;
+  getPacket(keys: string[]): string;
+  setNotifyPacket(keys: string[]): string;
+  locationChecksPacket(ids: number[]): string;
+  statusUpdatePacket(status: number): string;
+  sayPacket(text: string): string;
+  hintsKey(team: number, slot: number): string;
+  Store: new () => StoreApi;
+  Room: new () => RoomApi;
+  Index: {
+    fromZip(bytes: Uint8Array): IndexApi;
+    fromZipSpoiler(bytes: Uint8Array, seedName: string, store: StoreApi, slots: unknown): IndexApi;
+  };
+  Picker: new (connectedSlot: number) => PickerApi;
+  Minesweeper: new (tier: number, seed: number) => MinesweeperApi;
+  Party: { fromSlotData(json: string): PartyApi };
+}
