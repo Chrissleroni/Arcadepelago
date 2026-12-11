@@ -22,3 +22,17 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Recent rustc emits bulk-memory, sign-extension and similar instructions that wasm-pack's bundled
+# wasm-opt rejects unless told they are allowed. Without these flags `wasm-pack build --release` fails
+# with "[wasm-validator error ...]". Size-optimise as before.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = [
+  "-Oz",
+  "--enable-bulk-memory",
+  "--enable-nontrapping-float-to-int",
+  "--enable-sign-ext",
+  "--enable-mutable-globals",
+  "--enable-reference-types",
+  "--enable-multivalue",
+]
