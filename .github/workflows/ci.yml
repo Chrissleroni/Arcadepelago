@@ -1,0 +1,74 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown, components: clippy }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: core }
+      - run: cargo test --manifest-path core/Cargo.toml
+      - run: cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings
+      - name: Build wasm
+        run: |
+          cargo install wasm-pack --locked
+          wasm-pack build core --release --target web --out-dir ../web/pkg --out-name arcade_core
+      - name: Size budget (gzip)
+        run: |
+          wasm=$(gzip -9 -c web/pkg/arcade_core_bg.wasm | wc -c)
+          echo "wasm gz: $wasm bytes"
+          test "$wasm" -le 307200
+      - uses: actions/upload-artifact@v4
+        with: { name: wasm-pkg, path: web/pkg }
+
+  web:
+    needs: core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: wasm-pkg, path: web/pkg }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - name: Size budget (gzip JS)
+        working-directory: web
+        run: |
+          js=$(cat dist/assets/*.js | gzip -9 | wc -c)
+          echo "js gz: $js bytes"
+          test "$js" -le 61440
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web/dist }
+
+  apworld:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pytest
+      - run: python -m pytest -q apworld/tests/test_balance.py
+      - name: Package apworld
+        run: cd apworld && zip -r partylock.apworld partylock -x '*/__pycache__/*'
+      - uses: actions/upload-artifact@v4
+        with: { name: partylock-apworld, path: apworld/partylock.apworld }
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: web
+    runs-on: ubuntu-latest
+    environment: { name: github-pages }
+    steps:
+      - uses: actions/deploy-pages@v4
