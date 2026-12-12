@@ -43,6 +43,8 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+        env:
+          VITE_DEBUG_HASH: ${{ secrets.DEBUG_HASH }}
       - name: Size budget (gzip JS)
         working-directory: web
         run: |
