@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SnakeApi } from "../../core/types";
+import { sfx } from "../../app/sound";
 import { type GameProps, newSeed, ZoomFrame } from "./ZoomFrame";
 
 const TICK_MS = [170, 140, 115, 95]; // faster per level
@@ -18,7 +19,9 @@ export function Snake({ core, level, onWin, onLose }: GameProps) {
   useEffect(() => {
     if (!running) return;
     const id = window.setInterval(() => {
+      const before = g.score();
       g.tick();
+      if (g.score() > before) sfx("eat");
       bump((n) => n + 1);
       const s = g.status();
       if (s !== 0) { clearInterval(id); setRunning(false); if (s === 1) onWin(); else onLose?.(); }

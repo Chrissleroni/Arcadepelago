@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { MinesweeperApi } from "../../core/types";
+import { sfx } from "../../app/sound";
 import { type GameProps, newSeed, ZoomFrame } from "./ZoomFrame";
 
 const LABEL = ["", "1", "2", "3", "4", "5", "6", "7", "8"];
@@ -20,6 +21,7 @@ export function Minesweeper({ core, level, onWin, onLose }: GameProps) {
     if (g.status() !== 0) return;
     const x = i % w, y = Math.floor(i / w);
     const c = cells[i]!;
+    sfx(flag ? "flag" : "click");
     if (flag) g.toggleFlag(x, y); else if (c >= 1 && c <= 8) g.chord(x, y); else g.reveal(x, y);
     bump((n) => n + 1);
     const s = g.status();

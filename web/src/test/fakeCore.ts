@@ -90,7 +90,7 @@ export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } 
     },
     Klondike: class {
       st = 0;
-      draw() { this.st = 1; return true; } moveCards() { return false; } canMove() { return false; } toFoundation() { return 0; }
+      draw() { this.st = 1; return true; } moveCards(_f: number, to: number) { if (to === 8) { this.st = 1; return true; } return false; } canMove() { return false; } toFoundation() { return 0; }
       pile(id: number) { return id >= 5 ? new Uint8Array([id]) : new Uint8Array(); } hidden() { return 0; }
       stockLen() { return 24; } drawCount() { return 1; } passesLeft() { return -1; } moves() { return 0; } status() { return this.st; }
     },
@@ -105,6 +105,31 @@ export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } 
       jump() { this.st = 1; return true; } undo() { return false; }
       order() { return new Uint16Array([1, 0, 0, 0]); } legal() { return new Uint32Array(this.st ? [] : [3]); }
       current() { return 0; } stuck() { return false; } size() { return 2; } steps() { return 1; } status() { return this.st; }
+    },
+    ChessPuzzle: class {
+      st = 0; tries = 2;
+      board() { const b = new Uint8Array(64); b[0] = 4; b[4] = 6; b[62] = 14; return b; }
+      whiteToMove() { return true; }
+      legalTargets(f: number) { return new Uint32Array(f === 0 && this.st === 0 ? [56, 8] : []); }
+      tryMove(f: number, t: number) {
+        if (f === 0 && t === 56) { this.st = 1; return 2; }
+        if (f === 0 && t === 8) { if (--this.tries === 0) this.st = 2; return 1; }
+        return 0;
+      }
+      triesLeft() { return this.tries; } inCheck() { return false; } lastFrom() { return -1; } lastTo() { return -1; } status() { return this.st; }
+    },
+    ChessGame: class {
+      st = 0; moved = false;
+      board() { const b = new Uint8Array(64); b[12] = 1; b[4] = 6; b[60] = 14; return b; }
+      legalTargets(sq: number) { return new Uint32Array(sq === 12 && !this.moved ? [28] : []); }
+      play(f: number, t: number) { if (f === 12 && t === 28 && !this.moved) { this.moved = true; return 1; } return 0; }
+      bot() { this.st = 1; this.fallbackUsed = true; return 1; } // the fake bot walks into a loss, which exercises the async reply path
+      fallbackUsed = false; lastBotMove: number[] = [];
+      fen() { return "fake-fen"; }
+      legalMoves() { return new Uint32Array([52, 36, 52, 44]); }
+      botMove(f: number, t: number) { if (!this.moved || f !== 52 || (t !== 36 && t !== 44)) return 0; this.lastBotMove = [f, t]; this.st = 1; return 1; }
+      resign() { this.st = 2; } playerToMove() { return !this.moved && this.st === 0; } inCheck() { return false; }
+      lastFrom() { return -1; } lastTo() { return -1; } status() { return this.st; }
     },
     Party: { fromSlotData: (json: string) => {
       if (json === "") throw new Error("not party");

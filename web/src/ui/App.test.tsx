@@ -161,7 +161,7 @@ describe("App", () => {
       expect(await screen.findByText("You won!")).toBeTruthy();
       expect(screen.getByText(/Hint saved on the server/)).toBeTruthy();
     });
-    it("plays Solitaire: tapping a card picks it up, drawing from the stock wins in the fake", async () => {
+    it("plays Solitaire: tapping a card picks it up, tapping a column moves it", async () => {
       await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
       await screen.findByRole("radiogroup", { name: "Game" });
       chooseGame("Solitaire");
@@ -169,7 +169,7 @@ describe("App", () => {
       const card = await screen.findByLabelText("6 of spades"); // the fake deals card id = column id
       fireEvent.click(card);
       expect(screen.getByLabelText("6 of spades").className).toContain("picked");
-      fireEvent.click(screen.getByRole("button", { name: "Stock" }));
+      fireEvent.click(screen.getByLabelText("9 of spades")); // the fake accepts any move onto column 8
       expect(await screen.findByText("You won!")).toBeTruthy();
     });
     it("plays Snake: starts on a button press, ticks, and wins", async () => {
@@ -188,6 +188,73 @@ describe("App", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Legal jump" }));
       expect(await screen.findByText("You won!")).toBeTruthy();
     });
+    it("solves a mate-in-one by tapping the piece and then the square, and a wrong move costs a try", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Mate in one");
+      await startRandom();
+      fireEvent.click(await screen.findByRole("gridcell", { name: "a1 white rook" }));
+      fireEvent.click(screen.getByRole("gridcell", { name: "a2" })); // legal but not mate
+      expect(await screen.findByText(/not mate/i)).toBeTruthy();
+      expect(screen.getByText(/Tries left: 1/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("gridcell", { name: "a1 white rook" }));
+      fireEvent.click(screen.getByRole("gridcell", { name: "a8" }));
+      expect(await screen.findByText("You won!")).toBeTruthy();
+    });
+    it("lets a piece be dragged onto its square", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Mate in one");
+      await startRandom();
+      const piece = (await screen.findByRole("gridcell", { name: "a1 white rook" })).querySelector(".pc")!;
+      const target = screen.getByRole("gridcell", { name: "a8" });
+      Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => target });
+      piece.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10, button: 0 }));
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 60, clientY: 90 }));
+      expect(document.querySelector(".drag-ghost")).toBeTruthy();
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 60, clientY: 90 }));
+      expect(document.querySelector(".drag-ghost")).toBeNull();
+      expect(await screen.findByText("You won!")).toBeTruthy();
+      Object.defineProperty(document, "elementFromPoint", { configurable: true, value: undefined });
+      await new Promise((r) => setTimeout(r, 70)); // let the post-drag click guard expire so it cannot eat the next test's first click
+    });
+    it("a press that does not move is still a tap, not a drag", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Mate in one");
+      await startRandom();
+      const piece = (await screen.findByRole("gridcell", { name: "a1 white rook" })).querySelector(".pc")!;
+      piece.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10, button: 0 }));
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 11, clientY: 10 }));
+      expect(document.querySelector(".drag-ghost")).toBeNull();
+      fireEvent.click(screen.getByRole("gridcell", { name: "a1 white rook" }));
+      expect(screen.getByRole("gridcell", { name: "a8" }).className).toContain("dest");
+    });
+    it("plays chess against the bot: your move, then the bot answers", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Chess vs bot");
+      await startRandom();
+      fireEvent.click(await screen.findByRole("gridcell", { name: "e2 white pawn" }));
+      fireEvent.click(screen.getByRole("gridcell", { name: "e4" }));
+      expect(await screen.findByText("Bot is thinking…")).toBeTruthy();
+      expect(await screen.findByText("You won!", {}, { timeout: 2000 })).toBeTruthy();
+    });
+    it("drags a solitaire card onto a column", async () => {
+      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+      await screen.findByRole("radiogroup", { name: "Game" });
+      chooseGame("Solitaire");
+      await startRandom();
+      const card = await screen.findByLabelText("6 of spades");
+      const column = document.querySelector('.kcol[data-drop="8"]')!;
+      Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => column });
+      card.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 5, clientY: 5, button: 0 }));
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 80, clientY: 40 }));
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 80, clientY: 40 }));
+      expect(await screen.findByText("You won!")).toBeTruthy();
+      Object.defineProperty(document, "elementFromPoint", { configurable: true, value: undefined });
+      await new Promise((r) => setTimeout(r, 70)); // let the post-drag click guard expire so it cannot eat the next test's first click
+    });
     it("plays Simon after the pattern has been shown", async () => {
       await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
       await screen.findByRole("radiogroup", { name: "Game" });
@@ -205,6 +272,18 @@ describe("App", () => {
       expect(screen.getAllByText(/Hint saved on the server/).length).toBe(3);
       expect(server!.received.filter((p) => p.cmd === "LocationScouts" && p.create_as_hint === 2).length).toBe(3);
       expect(screen.getByRole("status").textContent).toMatch(/Hints won here: 3/);
+    });
+  });
+
+  describe("sound", () => {
+    it("has a mute button that remembers its state", async () => {
+      await connect();
+      const btn = await screen.findByRole("button", { name: "Mute sounds" });
+      fireEvent.click(btn);
+      expect(screen.getByRole("button", { name: "Turn sounds on" })).toBeTruthy();
+      expect(localStorage.getItem("sound")).toBe("off");
+      fireEvent.click(screen.getByRole("button", { name: "Turn sounds on" }));
+      expect(localStorage.getItem("sound")).toBe("on");
     });
   });
 

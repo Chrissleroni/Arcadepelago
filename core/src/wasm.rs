@@ -674,6 +674,132 @@ impl Knight {
     }
 }
 
+fn legal_targets(pos: &crate::games::chess::Position, from: u32) -> Vec<u32> {
+    let mut v: Vec<u32> = pos.legal_moves().into_iter().filter(|m| m.from as u32 == from).map(|m| m.to as u32).collect();
+    v.dedup();
+    v
+}
+
+fn square_or_minus_one(sq: Option<u8>) -> i32 {
+    sq.map_or(-1, |s| s as i32)
+}
+
+/// Mate in one. Squares are 0..64 with a1 = 0; pieces are 1..=6 white PNBRQK and 9..=14 black.
+#[wasm_bindgen]
+pub struct ChessPuzzle {
+    inner: crate::games::chess_puzzle::Puzzle,
+}
+
+#[wasm_bindgen]
+impl ChessPuzzle {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> ChessPuzzle {
+        ChessPuzzle { inner: crate::games::chess_puzzle::Puzzle::new(level, seed) }
+    }
+    pub fn board(&self) -> Vec<u8> {
+        self.inner.position().b.to_vec()
+    }
+    /// True when white is the side to move (and so the side to mate).
+    #[wasm_bindgen(js_name = whiteToMove)]
+    pub fn white_to_move(&self) -> bool {
+        self.inner.position().white
+    }
+    #[wasm_bindgen(js_name = legalTargets)]
+    pub fn legal_targets(&self, from: u32) -> Vec<u32> {
+        legal_targets(self.inner.position(), from)
+    }
+    /// 0 illegal (nothing happens), 1 legal but not mate (costs a try), 2 mate (played).
+    #[wasm_bindgen(js_name = tryMove)]
+    pub fn try_move(&mut self, from: u32, to: u32, promo: u8) -> u8 {
+        self.inner.try_move(from as u8, to as u8, promo) as u8
+    }
+    #[wasm_bindgen(js_name = triesLeft)]
+    pub fn tries_left(&self) -> u32 {
+        self.inner.tries_left() as u32
+    }
+    #[wasm_bindgen(js_name = inCheck)]
+    pub fn in_check(&self) -> bool {
+        self.inner.position().in_check()
+    }
+    #[wasm_bindgen(js_name = lastFrom)]
+    pub fn last_from(&self) -> i32 {
+        square_or_minus_one(self.inner.last().map(|l| l.0))
+    }
+    #[wasm_bindgen(js_name = lastTo)]
+    pub fn last_to(&self) -> i32 {
+        square_or_minus_one(self.inner.last().map(|l| l.1))
+    }
+    pub fn status(&self) -> u8 {
+        self.inner.status() as u8
+    }
+}
+
+/// A full game against the arcade bot; the player is white.
+#[wasm_bindgen]
+pub struct ChessGame {
+    inner: crate::games::chess_play::ChessGame,
+}
+
+#[wasm_bindgen]
+impl ChessGame {
+    #[wasm_bindgen(constructor)]
+    pub fn new(level: u8, seed: u32) -> ChessGame {
+        ChessGame { inner: crate::games::chess_play::ChessGame::new(level, seed) }
+    }
+    pub fn board(&self) -> Vec<u8> {
+        self.inner.position().b.to_vec()
+    }
+    #[wasm_bindgen(js_name = legalTargets)]
+    pub fn legal_targets(&self, from: u32) -> Vec<u32> {
+        if self.inner.player_to_move() { legal_targets(self.inner.position(), from) } else { Vec::new() }
+    }
+    /// Flags: 0 not legal, else 1 | 2 capture | 4 check | 8 mate.
+    pub fn play(&mut self, from: u32, to: u32, promo: u8) -> u8 {
+        self.inner.play(from as u8, to as u8, promo)
+    }
+    /// The bot's reply (same flags). Call it after the player's move; it can take a moment.
+    pub fn bot(&mut self) -> u8 {
+        self.inner.bot()
+    }
+    pub fn resign(&mut self) {
+        self.inner.resign();
+    }
+    /// The position as FEN, for an outside engine.
+    pub fn fen(&self) -> String {
+        self.inner.position().to_fen()
+    }
+    /// Plays the bot's move chosen elsewhere (same flags as `play`; 0 = refused).
+    #[wasm_bindgen(js_name = botMove)]
+    pub fn bot_move(&mut self, from: u32, to: u32, promo: u8) -> u8 {
+        self.inner.bot_move(from as u8, to as u8, promo)
+    }
+    /// Legal moves of the side to move as a flat list: from0, to0, from1, to1, ...
+    #[wasm_bindgen(js_name = legalMoves)]
+    pub fn legal_moves(&self) -> Vec<u32> {
+        self.inner.legal_pairs().into_iter().flat_map(|(f, t)| [f as u32, t as u32]).collect()
+    }
+    #[wasm_bindgen(js_name = playerToMove)]
+    pub fn player_to_move(&self) -> bool {
+        self.inner.player_to_move()
+    }
+    #[wasm_bindgen(js_name = inCheck)]
+    pub fn in_check(&self) -> bool {
+        self.inner.position().in_check()
+    }
+    #[wasm_bindgen(js_name = lastFrom)]
+    pub fn last_from(&self) -> i32 {
+        square_or_minus_one(self.inner.last().map(|l| l.0))
+    }
+    #[wasm_bindgen(js_name = lastTo)]
+    pub fn last_to(&self) -> i32 {
+        square_or_minus_one(self.inner.last().map(|l| l.1))
+    }
+    /// 0 playing, 1 won, 2 lost, 3 draw.
+    pub fn status(&self) -> u8 {
+        self.inner.status() as u8
+    }
+}
+
 // ---- PartyLock dashboard ---------------------------------------------------------------------
 
 #[wasm_bindgen]

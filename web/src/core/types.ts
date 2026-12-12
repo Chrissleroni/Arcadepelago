@@ -120,6 +120,18 @@ export interface KnightApi {
   current(): number; stuck(): boolean; size(): number; steps(): number; status(): number;
 }
 
+export interface ChessPuzzleApi {
+  board(): Uint8Array; whiteToMove(): boolean; legalTargets(from: number): Uint32Array;
+  tryMove(from: number, to: number, promo: number): number; triesLeft(): number; inCheck(): boolean;
+  lastFrom(): number; lastTo(): number; status(): number;
+}
+export interface ChessGameApi {
+  board(): Uint8Array; legalTargets(from: number): Uint32Array; play(from: number, to: number, promo: number): number;
+  bot(): number; resign(): void; playerToMove(): boolean; inCheck(): boolean;
+  fen(): string; botMove(from: number, to: number, promo: number): number; legalMoves(): Uint32Array;
+  lastFrom(): number; lastTo(): number; status(): number;
+}
+
 export interface PartyApi {
   applyReceived(itemIds: number[]): number[];
   isOpen(slot: number): boolean;
@@ -153,5 +165,7 @@ export interface CoreModule {
   Klondike: new (level: number, seed: number) => KlondikeApi;
   Snake: new (level: number, seed: number) => SnakeApi;
   Knight: new (level: number, seed: number) => KnightApi;
+  ChessPuzzle: new (level: number, seed: number) => ChessPuzzleApi;
+  ChessGame: new (level: number, seed: number) => ChessGameApi;
   Party: { fromSlotData(json: string): PartyApi };
 }

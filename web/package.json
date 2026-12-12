@@ -4,15 +4,17 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "build:stub": "CORE_STUB=1 vite build",
+    "dev": "npm run stockfish && vite",
+    "build": "npm run stockfish && tsc --noEmit && vite build",
+    "build:stub": "npm run stockfish && CORE_STUB=1 vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "stockfish": "node scripts/copy-stockfish.mjs"
   },
   "dependencies": {
     "@preact/signals": "^2.0.0",
-    "preact": "^10.24.0"
+    "preact": "^10.24.0",
+    "stockfish": "^19.0.2"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.9.0",

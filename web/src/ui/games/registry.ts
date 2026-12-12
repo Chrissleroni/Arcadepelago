@@ -1,4 +1,6 @@
 import type { ComponentType } from "preact";
+import { ChessPuzzle } from "./ChessPuzzle";
+import { ChessVsBot } from "./ChessVsBot";
 import { Klondike } from "./Klondike";
 import { KnightTour } from "./KnightTour";
 import { LightsOut } from "./LightsOut";
@@ -9,7 +11,7 @@ import { Snake } from "./Snake";
 import { Sliding } from "./Sliding";
 import type { GameProps } from "./ZoomFrame";
 
-export type GameId = "minesweeper" | "memory" | "lightsout" | "sliding" | "simon" | "klondike" | "snake" | "knight";
+export type GameId = "minesweeper" | "memory" | "lightsout" | "sliding" | "simon" | "klondike" | "snake" | "knight" | "mate1" | "chess";
 export type Level = 0 | 1 | 2 | 3;
 
 export interface GameDef {
@@ -31,6 +33,8 @@ export const GAMES: GameDef[] = [
   { id: "klondike", name: "Solitaire", blurb: "Klondike: build all four suits up from the aces.", levels: ["Draw 1", "Draw 3", "Draw 1, 3 redeals", "Draw 3, 3 redeals"], View: Klondike },
   { id: "snake", name: "Snake", blurb: "Eat the apples, do not hit the walls or yourself.", levels: ["8 apples", "15 apples", "25 apples", "40 apples"], View: Snake },
   { id: "knight", name: "Knight's tour", blurb: "Visit every square once with knight jumps.", levels: ["6×6", "8×8", "10×10", "12×12"], View: KnightTour },
+  { id: "mate1", name: "Mate in one", blurb: "Find the move that checkmates. Harder levels hide it in quiet moves.", levels: ["Easy", "Medium", "Hard", "Expert"], View: ChessPuzzle },
+  { id: "chess", name: "Chess vs bot", blurb: "A full game as white, no clock, against Stockfish turned down to four strengths. Checkmate it to win.", levels: ["Beginner bot", "Casual bot", "Club bot", "Strong bot"], View: ChessVsBot },
 ];
 
 export const gameById = (id: string | null | undefined): GameDef => GAMES.find((g) => g.id === id) ?? GAMES[0]!;

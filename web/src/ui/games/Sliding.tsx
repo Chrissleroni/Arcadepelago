@@ -1,5 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { SlidingApi } from "../../core/types";
+import { sfx } from "../../app/sound";
 import { type GameProps, newSeed, ZoomFrame } from "./ZoomFrame";
 
 /** Slide tiles into the blank until they read in order. */
@@ -8,7 +9,7 @@ export function Sliding({ core, level, onWin }: GameProps) {
   const [, bump] = useState(0);
   if (!game.current) game.current = new core.Sliding(level, newSeed());
   const g = game.current;
-  const slide = (i: number) => { if (g.slide(i)) { bump((x) => x + 1); if (g.status() === 1) onWin(); } };
+  const slide = (i: number) => { if (g.slide(i)) { sfx("move"); bump((x) => x + 1); if (g.status() === 1) onWin(); } };
   return (
     <div>
       <div class="row"><span class="stamp">Moves: {g.moves()}</span><span class="mut">Put the tiles in order, blank last.</span></div>

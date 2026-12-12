@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Session } from "../app/session";
 import { resolveWin, type WinCard } from "../app/resolveWin";
 import { store as prefs } from "../app/storage";
+import { isMuted, setMuted, sfx } from "../app/sound";
 import { loadCore } from "../core/load";
 import type { CoreModule, HintRequest, LockedTarget, SearchHit } from "../core/types";
 import { parseAddress } from "../net/address";
@@ -29,11 +30,13 @@ export function App({ load = loadCore, socket = browserSocket }: AppProps = {}) 
   const [cards, setCards] = useState<Result[]>([]);
   const [board, setBoard] = useState(0);
   const [claiming, setClaiming] = useState(false);
+  const [muted, setMutedState] = useState(isMuted());
 
   useEffect(() => { load().then(setCore, (e) => setCoreErr(String(e))); }, []);
 
   async function won() {
     if (!s || !round || claiming) return;
+    sfx("win");
     setClaiming(true);
     const out: Result[] = [];
     for (const t of round.targets) {
@@ -54,9 +57,11 @@ export function App({ load = loadCore, socket = browserSocket }: AppProps = {}) 
           <div class="wordmark">Hint Arcade</div>
           <div class="tagline">win a game, chart a hint</div>
         </div>
+        <button class={`secondary icon ${s && screen !== "connect" ? "" : "push"}`} aria-label={muted ? "Turn sounds on" : "Mute sounds"} aria-pressed={muted}
+                onClick={() => { const m = !muted; setMuted(m); setMutedState(m); if (!m) sfx("click"); }}>{muted ? "🔇" : "🔊"}</button>
         {s && screen !== "connect" && <button class="secondary push" onClick={() => { s.close(); setS(undefined); setScreen("connect"); }}>Disconnect</button>}
       </header>
-      <main>
+      <main class={screen === "play" ? "playing" : ""}>
       {s && sum && (
         <p class="logline" role="status">
           <span>Logged in as <strong>{s.playerName(s.mySlot)}</strong></span>
@@ -77,7 +82,7 @@ export function App({ load = loadCore, socket = browserSocket }: AppProps = {}) 
             {round.targets.length > 1 ? `Win to reveal ${round.targets.length} hints` : `Win to reveal what is at one location in ${s.playerName(round.targets[0]!.finding_slot)}'s world`}.
             {" "}The targets are already locked, so a loss only costs a new board.
           </p>
-          <View key={board} core={core} level={MODE_LEVEL[round.mode]} onWin={won} />
+          <View key={board} core={core} level={MODE_LEVEL[round.mode]} onWin={won} onLose={() => sfx("lose")} />
           {claiming && <p class="mut">Claiming your hint…</p>}
           <div class="row"><button class="secondary" onClick={() => setBoard((r) => r + 1)}>New board</button>
             <button class="secondary" onClick={() => setScreen("home")}>Give up</button></div>

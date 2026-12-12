@@ -107,4 +107,26 @@ describe.skipIf(!have)("real core contract", () => {
       expect(n.legal().length).toBeGreaterThan(0);
     }
   });
+
+  it("chess puzzles and chess games expose the shapes their views read", async () => {
+    const core = await load();
+    for (let level = 0; level < 4; level++) {
+      const pz = new core.ChessPuzzle(level, 3);
+      expect(pz.board().length).toBe(64);
+      expect(pz.status()).toBe(0);
+      expect(pz.triesLeft()).toBeGreaterThan(0);
+      const side = pz.whiteToMove();
+      // some piece of the side to move has a legal move
+      const movable = Array.from({ length: 64 }, (_, sq) => sq).filter((sq) => pz.board()[sq]! > 0 && (pz.board()[sq]! < 8) === side && pz.legalTargets(sq).length);
+      expect(movable.length).toBeGreaterThan(0);
+      expect(pz.tryMove(0, 0, 0)).toBe(0); // an impossible move is just refused
+      const g = new core.ChessGame(level, 3);
+      expect(g.playerToMove()).toBe(true);
+      expect(Array.from(g.legalTargets(12))).toEqual([20, 28]); // e2 pawn: e3 and e4
+      expect(g.play(12, 28, 0) & 1).toBe(1);
+      expect(g.playerToMove()).toBe(false);
+      expect(g.bot() & 1).toBe(1);
+      expect(g.lastFrom()).toBeGreaterThanOrEqual(0);
+    }
+  });
 });

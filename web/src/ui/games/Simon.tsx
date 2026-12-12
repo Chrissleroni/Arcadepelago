@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SimonApi } from "../../core/types";
+import { note, PAD_NOTES } from "../../app/sound";
 import { type GameProps, newSeed } from "./ZoomFrame";
 
 const PADS = ["Coral", "Sea", "Gold", "Plum"];
@@ -23,7 +24,7 @@ export function Simon({ core, level, onWin, onLose }: GameProps) {
     setShowing(true);
     const p = Array.from(g.pattern());
     p.forEach((pad, i) => {
-      timers.current.push(window.setTimeout(() => setLit(pad), 600 + i * STEP_MS));
+      timers.current.push(window.setTimeout(() => { setLit(pad); note(PAD_NOTES[pad] ?? 300, 0.3); }, 600 + i * STEP_MS));
       timers.current.push(window.setTimeout(() => setLit(null), 600 + i * STEP_MS + STEP_MS * 0.6));
     });
     timers.current.push(window.setTimeout(() => setShowing(false), 600 + p.length * STEP_MS));
@@ -34,6 +35,7 @@ export function Simon({ core, level, onWin, onLose }: GameProps) {
     if (showing || g.status() !== 0) return;
     setLit(pad);
     window.setTimeout(() => setLit(null), 180);
+    note(PAD_NOTES[pad] ?? 300, 0.2);
     const r = g.input(pad);
     bump((n) => n + 1);
     if (r === 2) onLose?.();
