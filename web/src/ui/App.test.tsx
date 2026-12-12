@@ -248,7 +248,7 @@ describe("App", () => {
         setEngine({ bestMove: async (fen, recipe) => { asked.push(`${fen}|${recipe.rand}`); return "e7e5"; } });
         await play();
         expect(await screen.findByText("You won!", {}, { timeout: 2000 })).toBeTruthy();
-        expect(asked).toEqual(["fake-fen|0.60"]); // level 0 recipe
+        expect(asked).toEqual(["fake-fen|0.55"]); // level 0 recipe
       });
       it("plays a random legal move on the weak levels without asking Stockfish", async () => {
         vi.spyOn(Math, "random").mockReturnValue(0); // always the random-move branch
