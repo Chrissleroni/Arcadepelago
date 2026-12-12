@@ -7,6 +7,7 @@ import { loadCore } from "../core/load";
 import type { CoreModule, HintRequest, LockedTarget, SearchHit } from "../core/types";
 import { parseAddress } from "../net/address";
 import { browserSocket, type SocketFactory } from "../net/socket";
+import { DebugPanel } from "./DebugPanel";
 import { Dock } from "./Dock";
 import { GAMES, type GameDef, type Level, gameById } from "./games/registry";
 
@@ -104,6 +105,7 @@ export function App({ load = loadCore, socket = browserSocket }: AppProps = {}) 
           </div>
         </div>
       )}
+      <DebugPanel />
       </main>
       </div>
       {core && s && screen !== "connect" && <Dock s={s} />}

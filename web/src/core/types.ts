@@ -96,15 +96,31 @@ export interface MinesweeperApi {
   width(): number;
   height(): number;
   flagsLeft(): number;
+  /** Debug: every mine, empty until the first reveal places them. */
+  mines(): Uint32Array;
 }
 export interface MemoryApi {
   flip(i: number): void; resolve(): void; needsResolve(): boolean;
   cells(): Uint8Array; face(i: number): number; cols(): number; rows(): number;
   misses(): number; maxMisses(): number; status(): number;
+  /** Debug: every face, hidden or not. */
+  allFaces(): Uint8Array;
 }
-export interface LightsOutApi { press(i: number): void; cells(): Uint8Array; size(): number; presses(): number; status(): number }
-export interface SlidingApi { slide(i: number): boolean; cells(): Uint8Array; size(): number; moves(): number; status(): number }
-export interface SimonApi { pattern(): Uint8Array; input(pad: number): number; round(): number; target(): number; status(): number }
+export interface LightsOutApi {
+  press(i: number): void; cells(): Uint8Array; size(): number; presses(): number; status(): number;
+  /** Debug: the fewest cells to press. */
+  solution(): Uint32Array;
+}
+export interface SlidingApi {
+  slide(i: number): boolean; cells(): Uint8Array; size(): number; moves(): number; status(): number;
+  /** Debug: tile numbers to slide, in order (valid, not the shortest). */
+  solution(): Uint8Array;
+}
+export interface SimonApi {
+  pattern(): Uint8Array; input(pad: number): number; round(): number; target(): number; status(): number;
+  /** Debug: the whole pattern. */
+  full(): Uint8Array;
+}
 
 export interface KlondikeApi {
   draw(): boolean; moveCards(from: number, to: number, count: number): boolean; canMove(from: number, to: number, count: number): boolean;
@@ -118,12 +134,17 @@ export interface SnakeApi {
 export interface KnightApi {
   jump(to: number): boolean; undo(): boolean; order(): Uint16Array; legal(): Uint32Array;
   current(): number; stuck(): boolean; size(): number; steps(): number; status(): number;
+  /** Debug: a full tour that starts with as much of your path as can be finished. */
+  tour(): Uint32Array;
 }
 
 export interface ChessPuzzleApi {
   board(): Uint8Array; whiteToMove(): boolean; legalTargets(from: number): Uint32Array;
   tryMove(from: number, to: number, promo: number): number; triesLeft(): number; inCheck(): boolean;
   lastFrom(): number; lastTo(): number; status(): number;
+  fen(): string;
+  /** Debug: every mating move as flat (from, to, promo) triples. */
+  solutions(): Uint32Array;
 }
 export interface ChessGameApi {
   board(): Uint8Array; legalTargets(from: number): Uint32Array; play(from: number, to: number, promo: number): number;

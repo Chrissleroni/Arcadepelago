@@ -391,6 +391,11 @@ impl Minesweeper {
         self.inner.height() as u32
     }
 
+    /// Debug: every mine (empty until the first reveal places them).
+    pub fn mines(&self) -> Vec<u32> {
+        self.inner.mine_cells().into_iter().map(|i| i as u32).collect()
+    }
+
     #[wasm_bindgen(js_name = flagsLeft)]
     pub fn flags_left(&self) -> i32 {
         self.inner.flags_left()
@@ -436,6 +441,11 @@ impl Memory {
     pub fn rows(&self) -> u32 {
         self.inner.rows() as u32
     }
+    /// Debug: every face, hidden or not.
+    #[wasm_bindgen(js_name = allFaces)]
+    pub fn all_faces(&self) -> Vec<u8> {
+        self.inner.all_faces()
+    }
     pub fn misses(&self) -> u32 {
         self.inner.misses()
     }
@@ -472,6 +482,10 @@ impl LightsOut {
     pub fn presses(&self) -> u32 {
         self.inner.presses()
     }
+    /// Debug: the fewest cells to press to win from here.
+    pub fn solution(&self) -> Vec<u32> {
+        self.inner.solution().into_iter().map(|i| i as u32).collect()
+    }
     pub fn status(&self) -> u8 {
         self.inner.won() as u8
     }
@@ -501,6 +515,10 @@ impl Sliding {
     pub fn moves(&self) -> u32 {
         self.inner.moves()
     }
+    /// Debug: tile numbers to slide, in order (valid, not the shortest).
+    pub fn solution(&self) -> Vec<u8> {
+        self.inner.solution()
+    }
     pub fn status(&self) -> u8 {
         self.inner.won() as u8
     }
@@ -524,6 +542,10 @@ impl Simon {
     /// 0 correct so far, 1 round finished, 2 wrong, 3 ignored.
     pub fn input(&mut self, pad: u8) -> u8 {
         self.inner.input(pad) as u8
+    }
+    /// Debug: the whole pattern, including rounds not shown yet.
+    pub fn full(&self) -> Vec<u8> {
+        self.inner.full()
     }
     pub fn round(&self) -> u32 {
         self.inner.round() as u32
@@ -663,6 +685,10 @@ impl Knight {
     pub fn stuck(&self) -> bool {
         self.inner.stuck()
     }
+    /// Debug: a full tour that starts with as much of your path as can be finished.
+    pub fn tour(&self) -> Vec<u32> {
+        self.inner.tour().into_iter().map(|i| i as u32).collect()
+    }
     pub fn size(&self) -> u32 {
         self.inner.size() as u32
     }
@@ -716,6 +742,13 @@ impl ChessPuzzle {
     #[wasm_bindgen(js_name = triesLeft)]
     pub fn tries_left(&self) -> u32 {
         self.inner.tries_left() as u32
+    }
+    pub fn fen(&self) -> String {
+        self.inner.position().to_fen()
+    }
+    /// Debug: every mating move as flat (from, to, promo) triples.
+    pub fn solutions(&self) -> Vec<u32> {
+        self.inner.solutions().into_iter().flat_map(|m| [m.from as u32, m.to as u32, m.promo as u32]).collect()
     }
     #[wasm_bindgen(js_name = inCheck)]
     pub fn in_check(&self) -> bool {

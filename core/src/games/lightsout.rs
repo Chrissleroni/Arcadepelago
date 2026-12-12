@@ -63,6 +63,75 @@ impl LightsOut {
         self.on.iter().all(|x| !*x)
     }
 
+    /// The fewest cells to press (in any order) to switch every light off from the current board.
+    /// Solved as a linear system over GF(2); boards with free variables get the lightest solution.
+    /// Debug use only (the console command `arcade.answer()`).
+    pub fn solution(&self) -> Vec<usize> {
+        let m = self.n * self.n;
+        assert!(m < 128, "board too large for the bit-set solver");
+        let cross = |i: usize| -> u128 {
+            let (x, y) = ((i % self.n) as isize, (i / self.n) as isize);
+            let mut r = 0u128;
+            for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx >= 0 && ny >= 0 && (nx as usize) < self.n && (ny as usize) < self.n {
+                    r |= 1u128 << (ny as usize * self.n + nx as usize);
+                }
+            }
+            r
+        };
+        // row i: which presses flip light i, and (bit m) whether light i is on now
+        let mut rows: Vec<u128> = (0..m).map(|i| cross(i) | ((self.on[i] as u128) << m)).collect();
+        let mut pivots: Vec<usize> = Vec::new(); // pivots[r] = column of row r's leading one
+        for c in 0..m {
+            let r = pivots.len();
+            let Some(p) = (r..m).find(|&k| (rows[k] >> c) & 1 == 1) else { continue };
+            rows.swap(r, p);
+            for k in 0..m {
+                if k != r && (rows[k] >> c) & 1 == 1 {
+                    rows[k] ^= rows[r];
+                }
+            }
+            pivots.push(c);
+        }
+        if rows[pivots.len()..].iter().any(|r| *r != 0) {
+            return Vec::new(); // unsolvable; cannot happen for boards made by `new`
+        }
+        let free: Vec<usize> = (0..m).filter(|c| !pivots.contains(c)).collect();
+        let mut particular = 0u128;
+        for (r, &c) in pivots.iter().enumerate() {
+            if (rows[r] >> m) & 1 == 1 {
+                particular |= 1 << c;
+            }
+        }
+        // each free column gives one way to change a solution without changing the result
+        let nulls: Vec<u128> = free
+            .iter()
+            .map(|&f| {
+                let mut v = 1u128 << f;
+                for (r, &c) in pivots.iter().enumerate() {
+                    if (rows[r] >> f) & 1 == 1 {
+                        v |= 1 << c;
+                    }
+                }
+                v
+            })
+            .collect();
+        let mut best = particular;
+        for mask in 1u32..(1u32 << nulls.len().min(16)) {
+            let mut x = particular;
+            for (b, v) in nulls.iter().enumerate() {
+                if (mask >> b) & 1 == 1 {
+                    x ^= v;
+                }
+            }
+            if x.count_ones() < best.count_ones() {
+                best = x;
+            }
+        }
+        (0..m).filter(|i| (best >> i) & 1 == 1).collect()
+    }
+
     /// 1 = light on, 0 = off.
     pub fn cells(&self) -> Vec<u8> {
         self.on.iter().map(|x| *x as u8).collect()
@@ -72,6 +141,24 @@ impl LightsOut {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solution_switches_everything_off_and_is_light() {
+        for level in 0..4 {
+            for seed in 0..40 {
+                let g = LightsOut::new(level, seed);
+                let sol = g.solution();
+                assert!(!sol.is_empty(), "level {level} seed {seed}");
+                let mut played = g.clone();
+                for &i in &sol {
+                    played.press(i);
+                }
+                assert!(played.won(), "level {level} seed {seed}");
+                // the scramble used at most n*n presses, so the lightest answer cannot be heavier
+                assert!(sol.len() <= g.size() * g.size());
+            }
+        }
+    }
 
     #[test]
     fn starts_scrambled() {

@@ -145,7 +145,7 @@ main.playing .card > p,main.playing .card > h2{width:0;min-width:100%}
 .drag-ghost{cursor:grabbing}
 
 /* Chess: squares are a little bigger than other game cells */
-.board.chessboard{gap:0;border:2px solid var(--ink);--sq:calc(var(--cell) * 1.3)}
+.board.chessboard{gap:0;border:2px solid var(--ink);--sq:calc(var(--cell) * 1.3);grid-template-columns:repeat(8,var(--sq))}
 .chessboard .sq{position:relative;width:var(--sq);height:var(--sq);padding:0;border:0;border-radius:0;box-shadow:none;display:flex;align-items:center;justify-content:center;font-size:calc(var(--sq) * .78);line-height:1}
 .chessboard .sq:hover:not(:disabled){transform:none;box-shadow:none;filter:brightness(1.06)}
 .chessboard .light-sq{background:#e9dcc0;color:#222}.chessboard .dark-sq{background:#9c7b57;color:#222}

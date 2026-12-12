@@ -150,6 +150,8 @@ impl Puzzle {
     pub fn position(&self) -> &Position { &self.pos }
     pub fn status(&self) -> Status { self.status }
     pub fn tries_left(&self) -> u8 { self.tries_left }
+    /// Every move that mates from the current position. Debug use only.
+    pub fn solutions(&self) -> Vec<Move> { mating_moves(&self.pos) }
     pub fn last(&self) -> Option<(u8, u8)> { self.last }
 
     /// Tries a move. Only a checkmate is accepted (and played); a wrong legal move costs one try and the

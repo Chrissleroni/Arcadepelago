@@ -16,6 +16,8 @@ pub struct Sliding {
     n: usize,
     tiles: Vec<u8>, // 0 is the blank
     moves: u32,
+    /// Where the blank was before each move still standing (a move that undoes the last one cancels it).
+    trail: Vec<usize>,
 }
 
 impl Sliding {
@@ -24,7 +26,7 @@ impl Sliding {
         let n = size(level);
         let mut tiles: Vec<u8> = (1..(n * n) as u8).collect();
         tiles.push(0);
-        let mut g = Sliding { n, tiles, moves: 0 };
+        let mut g = Sliding { n, tiles, moves: 0, trail: Vec::new() };
         let mut rng = Rng::new(seed as u64 ^ 0x534c_4944);
         let mut last = usize::MAX;
         for _ in 0..(n * n * 40) {
@@ -32,12 +34,14 @@ impl Sliding {
             let opts: Vec<usize> = g.neighbours(blank).into_iter().filter(|j| *j != last).collect();
             let j = *rng.pick(&opts).unwrap();
             g.tiles.swap(blank, j);
+            g.trail.push(blank);
             last = blank;
         }
         if g.won() {
             let blank = g.blank();
             let j = g.neighbours(blank)[0];
             g.tiles.swap(blank, j);
+            g.trail.push(blank);
         }
         g
     }
@@ -67,6 +71,11 @@ impl Sliding {
         let blank = self.blank();
         if self.neighbours(blank).contains(&i) {
             self.tiles.swap(blank, i);
+            if self.trail.last() == Some(&i) {
+                self.trail.pop();
+            } else {
+                self.trail.push(blank);
+            }
             self.moves += 1;
             true
         } else {
@@ -82,11 +91,44 @@ impl Sliding {
     pub fn cells(&self) -> Vec<u8> {
         self.tiles.clone()
     }
+
+    /// Tile numbers to slide, in order, that solve the board from here. It undoes the scramble (and
+    /// your own moves), so it always works but is not the shortest. Debug use only.
+    pub fn solution(&self) -> Vec<u8> {
+        let mut t = self.tiles.clone();
+        let mut out = Vec::with_capacity(self.trail.len());
+        for &pos in self.trail.iter().rev() {
+            let blank = t.iter().position(|x| *x == 0).expect("a blank exists");
+            out.push(t[pos]);
+            t.swap(blank, pos);
+        }
+        out
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solution_solves_even_after_the_player_wanders() {
+        for level in 0..4 {
+            let mut g = Sliding::new(level, 11);
+            // wander: slide whatever touches the blank, in a fixed pattern, then undo some of it
+            for k in 0..30 {
+                let blank = g.blank();
+                let ns = g.neighbours(blank);
+                g.slide(ns[k % ns.len()]);
+            }
+            let sol = g.solution();
+            let mut played = g.clone();
+            for tile in sol {
+                let at = played.cells().iter().position(|t| *t == tile).unwrap();
+                assert!(played.slide(at), "tile {tile} must touch the blank");
+            }
+            assert!(played.won(), "level {level}");
+        }
+    }
 
     #[test]
     fn scrambled_but_a_permutation() {

@@ -1,3 +1,4 @@
+import { instrument } from "../app/debug";
 import type { CoreModule } from "./types";
 
 let cached: Promise<CoreModule> | undefined;
@@ -8,7 +9,7 @@ export function loadCore(): Promise<CoreModule> {
     const mod = await import("@core-pkg");
     await mod.default();
     mod.initPanicHook();
-    return mod as unknown as CoreModule;
+    return instrument(mod as unknown as CoreModule);
   })();
   return cached;
 }

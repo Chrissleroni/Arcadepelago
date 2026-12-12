@@ -129,4 +129,44 @@ describe.skipIf(!have)("real core contract", () => {
       expect(g.lastFrom()).toBeGreaterThanOrEqual(0);
     }
   });
+
+  it("the debug answers really solve their games", async () => {
+    const core = await load();
+    for (let level = 0; level < 4; level++) {
+      const lo = new core.LightsOut(level, 5);
+      for (const i of lo.solution()) lo.press(i);
+      expect(lo.status()).toBe(1);
+
+      const sl = new core.Sliding(level, 5);
+      for (const tile of sl.solution()) sl.slide(Array.from(sl.cells()).indexOf(tile));
+      expect(sl.status()).toBe(1);
+
+      const si = new core.Simon(level, 5);
+      const seq = Array.from(si.full());
+      expect(seq.length).toBe(si.target());
+      for (const pad of seq) si.input(pad);
+      expect(si.status()).toBe(1);
+
+      const kn = new core.Knight(level, 5);
+      const tour = Array.from(kn.tour());
+      expect(tour.length).toBe(kn.size() * kn.size());
+      for (const sq of tour.slice(1)) expect(kn.jump(sq)).toBe(true);
+      expect(kn.status()).toBe(1);
+
+      const mem = new core.Memory(level, 5);
+      expect(mem.allFaces().length).toBe(mem.cells().length);
+
+      const ms = new core.Minesweeper(level, 5);
+      expect(ms.mines().length).toBe(0); // nothing is placed before the first reveal
+      ms.reveal(0, 0);
+      expect(ms.mines().length).toBeGreaterThan(0);
+
+      const pz = new core.ChessPuzzle(level, 5);
+      expect(pz.fen().split(" ").length).toBe(6);
+      const t = Array.from(pz.solutions());
+      expect(t.length % 3).toBe(0);
+      expect(t.length).toBeGreaterThan(0);
+      expect(pz.tryMove(t[0]!, t[1]!, t[2]!)).toBe(2);
+    }
+  });
 });

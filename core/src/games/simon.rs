@@ -54,6 +54,11 @@ impl Simon {
         self.seq[..self.round].to_vec()
     }
 
+    /// The whole pattern, including rounds not shown yet. Debug use only.
+    pub fn full(&self) -> Vec<u8> {
+        self.seq.clone()
+    }
+
     pub fn input(&mut self, pad: u8) -> Input {
         if self.status != Status::Playing || pad >= PADS {
             return Input::Ignored;

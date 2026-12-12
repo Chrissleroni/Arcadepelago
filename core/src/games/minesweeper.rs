@@ -71,6 +71,12 @@ impl Board {
         self.status
     }
 
+    /// Every mine, or nothing before the first reveal (they are placed then, so the first click is safe).
+    /// Debug use: this is what the console command `arcade.answer()` shows.
+    pub fn mine_cells(&self) -> Vec<usize> {
+        (0..self.w * self.h).filter(|i| self.mine[*i]).collect()
+    }
+
     pub fn flags_left(&self) -> i32 {
         self.mine_count as i32 - self.flagged.iter().filter(|f| **f).count() as i32
     }

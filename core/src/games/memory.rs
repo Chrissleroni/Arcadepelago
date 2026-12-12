@@ -96,6 +96,11 @@ impl Memory {
         self.state.clone()
     }
 
+    /// Every face, hidden or not. Debug use only (the console command `arcade.answer()`).
+    pub fn all_faces(&self) -> Vec<u8> {
+        self.faces.clone()
+    }
+
     /// The face of a card, or `NO_FACE` while it is face down, so hidden cards cannot be read from outside.
     pub fn face(&self, i: usize) -> u8 {
         match self.state.get(i) {
