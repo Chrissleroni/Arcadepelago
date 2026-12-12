@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeFakeCore } from "../test/fakeCore";
 import { type FakeServer, nodeSocket, startServer } from "../test/fakeServer";
+import { setEngine } from "../app/engine";
 import { App } from "./App";
 
 let server: FakeServer | undefined;
@@ -230,15 +231,47 @@ describe("App", () => {
       fireEvent.click(screen.getByRole("gridcell", { name: "a1 white rook" }));
       expect(screen.getByRole("gridcell", { name: "a8" }).className).toContain("dest");
     });
-    it("plays chess against the bot: your move, then the bot answers", async () => {
-      await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
-      await screen.findByRole("radiogroup", { name: "Game" });
-      chooseGame("Chess vs bot");
-      await startRandom();
-      fireEvent.click(await screen.findByRole("gridcell", { name: "e2 white pawn" }));
-      fireEvent.click(screen.getByRole("gridcell", { name: "e4" }));
-      expect(await screen.findByText("Bot is thinking…")).toBeTruthy();
-      expect(await screen.findByText("You won!", {}, { timeout: 2000 })).toBeTruthy();
+    describe("chess bot sources", () => {
+      const play = async () => {
+        await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);
+        await screen.findByRole("radiogroup", { name: "Game" });
+        fireEvent.click(screen.getByRole("radio", { name: "Chess vs bot" }));
+        await startRandom();
+        fireEvent.click(await screen.findByRole("gridcell", { name: "e2 white pawn" }));
+        fireEvent.click(screen.getByRole("gridcell", { name: "e4" }));
+      };
+      afterEach(() => { vi.restoreAllMocks(); setEngine(undefined); });
+
+      it("asks Stockfish for the reply and plays the move it returns", async () => {
+        vi.spyOn(Math, "random").mockReturnValue(0.99); // never the random-move branch
+        const asked: string[] = [];
+        setEngine({ bestMove: async (fen, recipe) => { asked.push(`${fen}|${recipe.rand}`); return "e7e5"; } });
+        await play();
+        expect(await screen.findByText("You won!", {}, { timeout: 2000 })).toBeTruthy();
+        expect(asked).toEqual(["fake-fen|0.75"]); // level 0 recipe
+      });
+      it("plays a random legal move on the weak levels without asking Stockfish", async () => {
+        vi.spyOn(Math, "random").mockReturnValue(0); // always the random-move branch
+        const bestMove = vi.fn(async () => "e7e5");
+        setEngine({ bestMove });
+        await play();
+        expect(await screen.findByText("You won!", {}, { timeout: 2000 })).toBeTruthy();
+        expect(bestMove).not.toHaveBeenCalled();
+      });
+      it("falls back to the built-in opponent when Stockfish cannot run, and says so", async () => {
+        vi.spyOn(Math, "random").mockReturnValue(0.99);
+        setEngine({ bestMove: async () => { throw new Error("no worker"); } });
+        await play();
+        expect(await screen.findByText(/built-in opponent answered/, {}, { timeout: 2000 })).toBeTruthy();
+        expect(await screen.findByText("You won!", {}, { timeout: 2000 })).toBeTruthy(); // the fake built-in bot "wins"
+      });
+      it("falls back when Stockfish returns a move the rules refuse", async () => {
+        vi.spyOn(Math, "random").mockReturnValue(0.99);
+        setEngine({ bestMove: async () => "a1a8" }); // parses fine, but the fake game only accepts e7 pawn moves
+        await play();
+        expect(await screen.findByText("You won!", {}, { timeout: 2000 })).toBeTruthy(); // via the built-in fallback
+        expect(document.body.textContent).not.toMatch(/built-in opponent answered/); // a refused move is not an engine failure
+      });
     });
     it("drags a solitaire card onto a column", async () => {
       await connect([{ item: 5, location: 77, player: 2, flags: 1 }]);

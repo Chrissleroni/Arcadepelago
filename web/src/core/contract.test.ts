@@ -144,7 +144,8 @@ describe.skipIf(!have)("real core contract", () => {
       const si = new core.Simon(level, 5);
       const seq = Array.from(si.full());
       expect(seq.length).toBe(si.target());
-      for (const pad of seq) si.input(pad);
+      // each round repeats the pattern from the start, one step longer than the last
+      for (let round = 1; round <= seq.length; round++) for (const pad of seq.slice(0, round)) si.input(pad);
       expect(si.status()).toBe(1);
 
       const kn = new core.Knight(level, 5);
