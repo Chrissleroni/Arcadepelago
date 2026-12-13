@@ -7,6 +7,10 @@ export interface ClientOptions {
   tags: string[];
   itemsHandling: number;
   slotData?: boolean;
+  /** The slot's game. Needed by a normal (untagged) client; HintGame and Tracker may leave it empty. */
+  game?: string;
+  /** Called with the text of any InvalidPacket the server sends back (for example a refused location check). */
+  onNotice?: (text: string) => void;
   timeoutMs?: number;
   /** Persists data packages between visits. */
   cache?: { get(key: string): string | null; set(key: string, value: string): void };
@@ -36,6 +40,7 @@ export class ApClient {
       sock.onerror = (m) => fail(`Could not reach the server (${m}).`);
       sock.onclose = (r) => { this.closed = true; fail(`Disconnected: ${r}`); };
       sock.onmessage = (raw) => {
+        if (raw.includes("InvalidPacket")) this.reportNotices(raw);
         let events: CoreEvent[];
         try { events = this.room.apply(raw); } catch (e) { return fail(String(e)); }
         for (const ev of events) {
@@ -52,7 +57,21 @@ export class ApClient {
 
   private connectNow(): void {
     const o = this.opts;
-    this.send(this.core.connectPacket(o.name, o.password || undefined, UUID(), 0, 6, o.tags, o.itemsHandling, o.slotData ?? false));
+    let packet = this.core.connectPacket(o.name, o.password || undefined, UUID(), 0, 6, o.tags, o.itemsHandling, o.slotData ?? false);
+    if (o.game) { // the core leaves "game" empty, which only HintGame and Tracker clients may do
+      const list = JSON.parse(packet) as Array<Record<string, unknown>>;
+      for (const p of list) if (p.cmd === "Connect") p.game = o.game;
+      packet = JSON.stringify(list);
+    }
+    this.send(packet);
+  }
+
+  private reportNotices(raw: string): void {
+    try {
+      for (const p of JSON.parse(raw) as Array<{ cmd?: string; text?: string; original_cmd?: string }>) {
+        if (p.cmd === "InvalidPacket") this.opts.onNotice?.(`${p.original_cmd ?? "A request"} was refused by the server: ${p.text ?? "no reason given"}`);
+      }
+    } catch { /* not JSON we understand: the core will deal with it */ }
   }
 
   private onRoomInfo(ev: Extract<CoreEvent, { kind: "room_info" }>): void {
