@@ -1,7 +1,7 @@
 import { store as prefs } from "./storage";
 
 /** Every sound is made on the spot with the Web Audio API, so there are no audio files to ship or license. */
-export type Sfx = "click" | "flag" | "flip" | "place" | "move" | "capture" | "check" | "good" | "bad" | "eat" | "win" | "lose";
+export type Sfx = "click" | "flag" | "flip" | "place" | "move" | "capture" | "check" | "good" | "bad" | "eat" | "win" | "lose" | "unlock";
 
 // [frequency Hz, start s, length s, wave, loudness]
 type Tone = [number, number, number, OscillatorType?, number?];
@@ -18,6 +18,9 @@ const SOUNDS: Record<Sfx, Tone[]> = {
   bad: [[200, 0, 0.14, "sawtooth", 0.1], [150, 0.1, 0.18, "sawtooth", 0.1]],
   eat: [[480, 0, 0.05, "square", 0.08], [720, 0.05, 0.07, "square", 0.08]],
   win: [[523, 0, 0.14, "triangle", 0.2], [659, 0.14, 0.14, "triangle", 0.2], [784, 0.28, 0.14, "triangle", 0.2], [1047, 0.42, 0.35, "triangle", 0.2]],
+  // a lock clunking open, then a loud rising fanfare: meant to be heard from across the room
+  unlock: [[98, 0, 0.2, "sawtooth", 0.3], [196, 0, 0.1, "square", 0.28], [523, 0.14, 0.12, "triangle", 0.34], [659, 0.26, 0.12, "triangle", 0.34],
+    [784, 0.38, 0.12, "triangle", 0.34], [1047, 0.5, 0.12, "triangle", 0.34], [1319, 0.62, 0.6, "triangle", 0.36], [1568, 0.62, 0.6, "sine", 0.24], [2093, 0.76, 0.5, "sine", 0.16]],
   lose: [[392, 0, 0.18, "sawtooth", 0.12], [330, 0.18, 0.18, "sawtooth", 0.12], [262, 0.36, 0.4, "sawtooth", 0.12]],
 };
 

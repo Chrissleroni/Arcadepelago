@@ -1,7 +1,7 @@
-import type { CoreEvent, CoreModule, HintRequest, NetworkItem } from "../core/types";
+import type { CoreEvent, CoreModule, HintRequest, NetworkItem, StuckAdvice } from "../core/types";
 
 /** A tiny JS stand-in for the Rust core: just enough protocol to test the transport and session code. */
-export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } = {}): CoreModule {
+export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean; stuck?: StuckAdvice } = {}): CoreModule {
   class Room {
     slot = 1; team = 0; checked: number[] = []; missing: number[] = [10, 11, 12];
     apply(raw: string): CoreEvent[] {
@@ -14,6 +14,12 @@ export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } 
           case "ConnectionRefused": out.push({ kind: "refused", errors: p.errors as string[] }); break;
           case "LocationInfo": out.push({ kind: "location_info", items: p.locations as NetworkItem[] }); break;
           case "Retrieved": out.push({ kind: "hints_changed" }); break;
+          case "ReceivedItems": out.push({ kind: "received_items", index: 0, items: p.items as NetworkItem[] }); break;
+          case "RoomUpdate": {
+            const ids = p.checked_locations as number[];
+            this.checked = [...this.checked, ...ids]; this.missing = this.missing.filter((m) => !ids.includes(m));
+            out.push({ kind: "checked_changed" }); break;
+          }
         }
       }
       return out;
@@ -48,7 +54,7 @@ export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } 
   }
   const core = {
     coreVersion: () => "fake",
-    connectPacket: (name: string) => JSON.stringify([{ cmd: "Connect", name }]),
+    connectPacket: (name: string, _pw?: string, _uuid?: string, _major?: number, _minor?: number, tags: string[] = []) => JSON.stringify([{ cmd: "Connect", name, tags }]),
     getDataPackagePacket: (games: string[]) => JSON.stringify([{ cmd: "GetDataPackage", games }]),
     scoutsPacket: (ids: number[], flag: number) => JSON.stringify([{ cmd: "LocationScouts", locations: ids, create_as_hint: flag }]),
     scoutBatchCount: (n: number) => Math.ceil(n / 500),
@@ -59,7 +65,13 @@ export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } 
     sayPacket: (t: string) => JSON.stringify([{ cmd: "Say", text: t }]),
     hintsKey: (t: number, s: number) => `_read_hints_${t}_${s}`,
     Store, Room, Picker,
-    Index: { fromZip: () => { throw new Error("no"); }, fromZipSpoiler: () => { throw new Error("no"); } },
+    Index: {
+      fromZip: () => {
+        if (!opts.stuck) throw new Error("no");
+        return { seedName: () => "", count: () => 1, itemIdsFor: () => [], stuckAdvice: (c: unknown, h: unknown) => { log.push(`stuck:${JSON.stringify([c, h])}`); return opts.stuck!; } };
+      },
+      fromZipSpoiler: () => { throw new Error("no"); },
+    },
     Minesweeper: class {
       st = 0;
       constructor(public tier: number) {}
@@ -133,8 +145,14 @@ export function makeFakeCore(log: string[] = [], opts: { noSlotData?: boolean } 
     },
     Party: { fromSlotData: (json: string) => {
       if (json === "") throw new Error("not party");
-      return { applyReceived: () => [], isOpen: () => true, view: () => ({ copies: 2, all_open: false, owners: [
-        { owner: "Alex", slots: [{ slot: 1, open: true, weight: 10, complete_ids: [701, 702] }, { slot: 2, open: false, weight: 20, complete_ids: [711, 712] }], open_count: 1, total_count: 2, open_weight: 10, total_weight: 30 }] }) };
+      let slot2Open = false; // item 9002 is "Unlock Slot 2"
+      return {
+        applyReceived: (ids: number[]) => { if (!slot2Open && ids.includes(9002)) { slot2Open = true; return [2]; } return []; },
+        isOpen: (s: number) => s === 1 || slot2Open,
+        view: () => ({ copies: 2, all_open: slot2Open, owners: [
+          { owner: "Alex", slots: [{ slot: 1, open: true, weight: 10, complete_ids: [701, 702] }, { slot: 2, open: slot2Open, weight: 20, complete_ids: [711, 712] }],
+            open_count: slot2Open ? 2 : 1, total_count: 2, open_weight: slot2Open ? 30 : 10, total_weight: 30 }] }),
+      };
     } },
   };
   return core as unknown as CoreModule;

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { debugOn } from "../app/debug";
 import { makeFakeCore } from "../test/fakeCore";
 import { type FakeServer, nodeSocket, startServer } from "../test/fakeServer";
 import { setEngine } from "../app/engine";
@@ -87,19 +88,68 @@ describe("App", () => {
       expect(screen.queryByLabelText("PartyLock panel")).toBeNull();
       expect(screen.getByRole("button", { name: "Open PartyLock panel" }).textContent).toContain("1/2"); // badge survives minimising
     });
-    it("sends one completion check per copy when a game is marked complete, and not for locked games", async () => {
-      await connect();
+    const openParty = async () => {
       fireEvent.click(await screen.findByRole("button", { name: "Open PartyLock panel" }));
       fireEvent.input(screen.getByLabelText("PartyLock slot name"), { target: { value: "Party" } });
       fireEvent.click(screen.getByRole("button", { name: "Connect PartyLock" }));
+      await screen.findByRole("button", { name: /Claim gifts/ });
+    };
+    it("sends one completion check per copy when a game is marked complete, the server accepts it, and the panel shows it done by itself", async () => {
+      await connect();
+      await openParty();
       const buttons = await screen.findAllByRole("button", { name: /^Mark .* complete$/ });
       expect(buttons.length).toBe(1); // slot 2 is still locked
       fireEvent.click(buttons[0]!);
-      await waitFor(() => {
-        const sent = server!.received.filter((p) => p.cmd === "LocationChecks");
-        expect(sent.length).toBe(1);
-        expect(sent[0]!.locations).toEqual([701, 702]);
-      });
+      await waitFor(() => expect(server!.checks).toEqual([[701, 702]])); // accepted, not just sent
+      expect(await screen.findByText(/✓ done/)).toBeTruthy();           // no click needed to see it
+    });
+    it("claims the gifts: the server accepts them and the count drops to zero", async () => {
+      await connect();
+      await openParty();
+      fireEvent.click(screen.getByRole("button", { name: "Claim gifts (3)" }));
+      await waitFor(() => expect(server!.checks).toEqual([[10, 11, 12]]));
+      expect(await screen.findByRole("button", { name: "Claim gifts (0)" })).toBeTruthy();
+    });
+    it("connects the PartyLock slot as a normal client, because the server refuses checks from trackers", async () => {
+      await connect();
+      await openParty();
+      const connects = server!.received.filter((p) => p.cmd === "Connect") as Array<{ name: string; tags: string[]; game: string }>;
+      const party = connects.find((c) => c.name === "Party")!;
+      expect(party.tags).toEqual([]);
+      expect(party.game).toBe("PartyLock");
+    });
+    it("shows what the server refused instead of failing silently", async () => {
+      await connect();
+      await openParty();
+      server!.push([{ cmd: "InvalidPacket", type: "cmd", text: "Trackers can't register new Location Checks", original_cmd: "LocationChecks" }]);
+      expect(await screen.findByText(/LocationChecks was refused by the server: Trackers can't/)).toBeTruthy();
+    });
+    it("shows a new unlock and plays the unlock sound the moment it arrives, without any click", async () => {
+      const made: number[] = [];
+      class FakeAudio {
+        state = "running"; currentTime = 0; destination = {};
+        resume() { return Promise.resolve(); }
+        createOscillator() { made.push(1); return { type: "", frequency: { value: 0 }, connect() {}, start() {}, stop() {} }; }
+        createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+      }
+      (window as unknown as { AudioContext: unknown }).AudioContext = FakeAudio;
+      try {
+        await connect();
+        await openParty();
+        expect(screen.getByText(/1\/2 open/)).toBeTruthy();
+        server!.push([{ cmd: "ReceivedItems", items: [{ item: 9002, location: 1, player: 2, flags: 0 }] }]);
+        expect(await screen.findByText(/2\/2 open/)).toBeTruthy();
+        expect(made.length).toBeGreaterThanOrEqual(6); // the fanfare is several notes
+      } finally { delete (window as unknown as { AudioContext?: unknown }).AudioContext; }
+    });
+    it("debug mode shows its panel when switched on and removes it when switched off", async () => {
+      await connect();
+      await screen.findByRole("status");
+      expect(screen.queryByLabelText("Debug answer")).toBeNull();
+      debugOn.value = true;
+      expect(await screen.findByLabelText("Debug answer")).toBeTruthy();
+      debugOn.value = false;
+      await waitFor(() => expect(screen.queryByLabelText("Debug answer")).toBeNull());
     });
     it("remembers open state and width across a reload", async () => {
       localStorage.setItem("dock", "open"); localStorage.setItem("dockw", "500");
@@ -248,7 +298,7 @@ describe("App", () => {
         setEngine({ bestMove: async (fen, recipe) => { asked.push(`${fen}|${recipe.rand}`); return "e7e5"; } });
         await play();
         expect(await screen.findByText("You won!", {}, { timeout: 2000 })).toBeTruthy();
-        expect(asked).toEqual(["fake-fen|0.75"]); // level 0 recipe
+        expect(asked).toEqual(["fake-fen|0.55"]); // level 0 recipe
       });
       it("plays a random legal move on the weak levels without asking Stockfish", async () => {
         vi.spyOn(Math, "random").mockReturnValue(0); // always the random-move branch
@@ -341,5 +391,54 @@ describe("App", () => {
       const frame = await waitFor(() => { const f = document.querySelector(".zoomframe") as HTMLElement; expect(f).toBeTruthy(); return f; });
       expect(frame.style.getPropertyValue("--cell")).toBe("34px");
     });
+  });
+});
+
+describe("I feel stuck", () => {
+  const advice = { status: "ok" as const, sphere: 2, total_spheres: 5, open_checks: 3, games: [{ slot: 2, checks: 2 }, { slot: 1, checks: 1 }],
+    items: [{ finder: 2, receiver: 1, item_id: 5, hinted: false, location_id: null }, { finder: 1, receiver: 2, item_id: 5, hinted: true, location_id: 77 }] };
+
+  async function connectWithZip(core: ReturnType<typeof makeFakeCore> | undefined) {
+    server = await startServer({});
+    render(<App load={async () => core ?? makeFakeCore()} socket={nodeSocket} />);
+    fireEvent.input(await screen.findByDisplayValue(/archipelago\.gg/), { target: { value: server.url } });
+    fireEvent.input(screen.getByLabelText(/slot name/i), { target: { value: "Alex" } });
+    if (core) {
+      const file = new File(["x"], "AP.zip"); Object.assign(file, { arrayBuffer: async () => new ArrayBuffer(1) });
+      fireEvent.change(screen.getByLabelText(/Seed zip/), { target: { files: [file] } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByRole("button", { name: "I feel stuck" });
+  }
+
+  it("asks first, then reports the sphere, the games and the items with names", async () => {
+    const log: string[] = [];
+    await connectWithZip(makeFakeCore(log, { stuck: advice }));
+    expect(screen.queryByText(/step 2 of 5/)).toBeNull(); // nothing is shown, and nothing is computed, before confirming
+    expect(log.some((l) => l.startsWith("stuck:"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "I feel stuck" }));
+    expect(screen.getByText(/Are you sure/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, show me" }));
+    expect(await screen.findByText(/step 2 of 5/)).toBeTruthy();
+    expect(screen.getByText(/3 progression checks are reachable/)).toBeTruthy();
+    const lines = Array.from(document.querySelectorAll(".stuck li")).map((l) => l.textContent);
+    expect(lines).toContain("Hint for Sword for Alex.");
+    expect(lines).toContain("Already hinted: Sword for Sam is at Chest in Alex's world.");
+    const sent = JSON.parse(log.find((l) => l.startsWith("stuck:"))!.slice(6)) as [Array<[number, number[]]>, unknown];
+    expect(sent[0].map((e) => e[0]).sort()).toEqual([1, 2]); // every slot's progress was gathered
+  });
+  it("can be cancelled without revealing anything", async () => {
+    const log: string[] = [];
+    await connectWithZip(makeFakeCore(log, { stuck: advice }));
+    fireEvent.click(screen.getByRole("button", { name: "I feel stuck" }));
+    fireEvent.click(screen.getByRole("button", { name: "No, keep playing" }));
+    expect(screen.getByRole("button", { name: "I feel stuck" })).toBeTruthy();
+    expect(log.some((l) => l.startsWith("stuck:"))).toBe(false);
+  });
+  it("explains that it needs the seed zip when none is loaded", async () => {
+    await connectWithZip(undefined);
+    fireEvent.click(screen.getByRole("button", { name: "I feel stuck" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, show me" }));
+    expect(await screen.findByText(/Load the seed zip/)).toBeTruthy();
   });
 });

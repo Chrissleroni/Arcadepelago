@@ -18,6 +18,9 @@ pub struct PlacementIndex {
     seed_name: String,
     by_item: HashMap<(u32, i64), Vec<Placement>>,
     by_receiver: HashMap<u32, Vec<Placement>>,
+    by_location: HashMap<(u32, i64), Placement>,
+    /// Logic spheres, earliest first: which locations (finding slot, location id) open up together.
+    spheres: Vec<Vec<(u32, i64)>>,
     count: usize,
 }
 
@@ -25,10 +28,25 @@ impl PlacementIndex {
     pub fn from_placements(seed_name: &str, placements: Vec<Placement>) -> Self {
         let mut index = PlacementIndex { seed_name: seed_name.to_string(), count: placements.len(), ..Default::default() };
         for p in placements {
+            index.by_location.insert((p.finding_slot, p.location_id), p);
             index.by_item.entry((p.receiving_slot, p.item_id)).or_default().push(p);
             index.by_receiver.entry(p.receiving_slot).or_default().push(p);
         }
         index
+    }
+
+    /// Adds the logic spheres (kept separate because the spoiler-log fallback has a thinner version of them).
+    pub fn with_spheres(mut self, spheres: Vec<Vec<(u32, i64)>>) -> Self {
+        self.spheres = spheres;
+        self
+    }
+
+    pub(crate) fn spheres(&self) -> &[Vec<(u32, i64)>] {
+        &self.spheres
+    }
+
+    pub(crate) fn at(&self, finding_slot: u32, location_id: i64) -> Option<&Placement> {
+        self.by_location.get(&(finding_slot, location_id))
     }
 
     pub fn seed_name(&self) -> &str {

@@ -14,6 +14,8 @@ use std::io::Read;
 pub struct MultiData {
     pub seed_name: String,
     pub placements: Vec<Placement>,
+    /// `spheres`: `[{slot: {location_id, ...}}, ...]`, empty when the seed has none.
+    pub spheres: Vec<Vec<(u32, i64)>>,
 }
 
 fn as_i64(v: &Value) -> Option<i64> {
@@ -80,7 +82,30 @@ pub fn parse(bytes: &[u8]) -> Result<MultiData, String> {
         }
     }
     placements.sort_by_key(|p| (p.finding_slot, p.location_id));
-    Ok(MultiData { seed_name, placements })
+
+    let mut spheres = Vec::new();
+    if let Some(Value::List(list)) = dict_get(&root, "spheres") {
+        for sphere in list {
+            let Value::Dict(per_slot) = sphere else { continue };
+            let mut entries = Vec::new();
+            for (slot_key, locs) in per_slot {
+                let Some(slot) = key_i64(slot_key) else { continue };
+                let ids: Vec<&HashableValue> = match locs {
+                    Value::Set(s) | Value::FrozenSet(s) => s.iter().collect(),
+                    Value::List(_) | Value::Tuple(_) => Vec::new(), // not written by Archipelago; ignored
+                    _ => Vec::new(),
+                };
+                for id in ids {
+                    if let Some(l) = key_i64(id).filter(|l| *l >= 0) {
+                        entries.push((slot as u32, l));
+                    }
+                }
+            }
+            entries.sort_unstable();
+            spheres.push(entries);
+        }
+    }
+    Ok(MultiData { seed_name, placements, spheres })
 }
 
 /// Zip bytes straight to an index. Falls back to nothing: callers decide whether to try the spoiler.
@@ -88,7 +113,7 @@ pub fn index_from_zip(bytes: &[u8]) -> Result<PlacementIndex, String> {
     let contents = crate::zipfile::read_zip(bytes)?;
     let data = contents.multidata.ok_or("the zip has no .archipelago file")?;
     let md = parse(&data)?;
-    Ok(PlacementIndex::from_placements(&md.seed_name, md.placements))
+    Ok(PlacementIndex::from_placements(&md.seed_name, md.placements).with_spheres(md.spheres))
 }
 
 #[cfg(test)]

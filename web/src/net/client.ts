@@ -77,6 +77,9 @@ export class ApClient {
     this.connectNow();
   }
 
+  /** False once the socket has closed (a pooled connection that dropped must not be reused). */
+  get open(): boolean { return !this.closed; }
+
   send(raw: string): void { if (!this.closed) this.sock?.send(raw); }
 
   /** Resolves with the first event matching `pred`, or rejects on timeout. */

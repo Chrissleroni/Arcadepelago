@@ -59,6 +59,11 @@ impl Simon {
         self.seq.clone()
     }
 
+    /// The pad that is correct next, or none once the game is over. Debug use only.
+    pub fn next_pad(&self) -> Option<u8> {
+        (self.status == Status::Playing).then(|| self.seq[self.pos])
+    }
+
     pub fn input(&mut self, pad: u8) -> Input {
         if self.status != Status::Playing || pad >= PADS {
             return Input::Ignored;
@@ -85,6 +90,19 @@ impl Simon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn next_pad_follows_the_player_through_each_round() {
+        let mut g = Simon::new(0, 4);
+        let seq = g.full();
+        for round in 1..=seq.len() {
+            for pad in &seq[..round] {
+                assert_eq!(g.next_pad(), Some(*pad));
+                g.input(*pad);
+            }
+        }
+        assert_eq!(g.next_pad(), None); // won
+    }
 
     #[test]
     fn pattern_only_reveals_the_current_round() {

@@ -75,6 +75,14 @@ export interface IndexApi {
   seedName(): string;
   count(): number;
   itemIdsFor(receivingSlot: number): number[];
+  /** Spoiler: the earliest logic sphere that still has progression unchecked. Inputs are `[slot, location ids][]`. */
+  stuckAdvice(checked: Array<[number, number[]]>, hinted: Array<[number, number[]]>): StuckAdvice;
+}
+export interface StuckAdvice {
+  status: "ok" | "done" | "unavailable";
+  sphere: number; total_spheres: number; open_checks: number;
+  games: Array<{ slot: number; checks: number }>;
+  items: Array<{ finder: number; receiver: number; item_id: number; hinted: boolean; location_id: number | null }>;
 }
 export interface PickerApi {
   setName(slot: number, name: string): void;
@@ -120,6 +128,8 @@ export interface SimonApi {
   pattern(): Uint8Array; input(pad: number): number; round(): number; target(): number; status(): number;
   /** Debug: the whole pattern. */
   full(): Uint8Array;
+  /** Debug: the pad that is correct next, or -1 once the game is over. */
+  nextPad(): number;
 }
 
 export interface KlondikeApi {

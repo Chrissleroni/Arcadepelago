@@ -277,6 +277,19 @@ impl Index {
         self.inner.count() as u32
     }
 
+    /// "I feel stuck": the earliest logic sphere that still has progression unchecked, as which games to play and which
+    /// items to hint for. `checked` and `hinted` are `[[slot, [location ids]], ...]`; a slot left out is treated as
+    /// unknown. This is the one call that hands a few placements to JavaScript, and the page only makes it after the
+    /// player confirms.
+    #[wasm_bindgen(js_name = stuckAdvice)]
+    pub fn stuck_advice(&self, checked: JsValue, hinted: JsValue) -> Result<JsValue, JsError> {
+        fn table(pairs: Vec<(u32, Vec<i64>)>) -> std::collections::HashMap<u32, std::collections::HashSet<i64>> {
+            pairs.into_iter().map(|(s, ids)| (s, ids.into_iter().collect())).collect()
+        }
+        let (checked, hinted) = (table(from_js(checked)?), table(from_js(hinted)?));
+        to_js(&self.inner.stuck_advice(&checked, &hinted, 8))
+    }
+
     /// Item ids a slot will receive. Ids only, never locations.
     #[wasm_bindgen(js_name = itemIdsFor)]
     pub fn item_ids_for(&self, receiving_slot: u32) -> Result<JsValue, JsError> {
@@ -546,6 +559,11 @@ impl Simon {
     /// Debug: the whole pattern, including rounds not shown yet.
     pub fn full(&self) -> Vec<u8> {
         self.inner.full()
+    }
+    /// Debug: the pad that is correct next, or -1 when the game is over.
+    #[wasm_bindgen(js_name = nextPad)]
+    pub fn next_pad(&self) -> i32 {
+        self.inner.next_pad().map_or(-1, i32::from)
     }
     pub fn round(&self) -> u32 {
         self.inner.round() as u32

@@ -64,6 +64,24 @@ fn section_lines_to_end<'a>(text: &'a str, header: &str) -> Vec<&'a str> {
     text.lines().skip_while(|l| l.trim() != header).skip(1).collect()
 }
 
+/// The Playthrough blocks (`0: {` ... `}`) as spheres. Unlike the multidata spheres these hold only the
+/// locations that matter for beating the game, which is enough to say what to do next.
+fn playthrough_spheres(text: &str, store: &DataPackageStore, slots: &[SlotRef]) -> Vec<Vec<(u32, i64)>> {
+    let mut spheres: Vec<Vec<(u32, i64)>> = Vec::new();
+    for l in section_lines_to_end(text, "Playthrough:") {
+        let t = l.trim();
+        if t.ends_with(": {") && t[..t.len() - 3].chars().all(|c| c.is_ascii_digit()) && t.len() > 3 {
+            spheres.push(Vec::new());
+        } else if let (Some(p), Some(sphere)) = (parse_line(t, slots), spheres.last_mut())
+            && let Some(id) = store.location_id(&p.finder.game, p.location)
+        {
+            sphere.push((p.finder.slot, id));
+        }
+    }
+    spheres.retain(|s| !s.is_empty());
+    spheres
+}
+
 pub fn index_from_spoiler(text: &str, seed_name: &str, store: &DataPackageStore, slots: &[SlotRef]) -> Result<PlacementIndex, String> {
     let location_lines = section_lines(text, "Locations:");
     if location_lines.is_empty() {
@@ -91,7 +109,7 @@ pub fn index_from_spoiler(text: &str, seed_name: &str, store: &DataPackageStore,
     if placements.is_empty() {
         return Err("The spoiler log has no placements this site can read.".into());
     }
-    Ok(PlacementIndex::from_placements(seed_name, placements))
+    Ok(PlacementIndex::from_placements(seed_name, placements).with_spheres(playthrough_spheres(text, store, slots)))
 }
 
 #[cfg(test)]

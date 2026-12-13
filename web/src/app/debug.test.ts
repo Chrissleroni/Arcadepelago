@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { arcade, currentAnswer, debugOn, grid, instrument, makeHash, passwordMatches, square, tryToggle } from "./debug";
+import { arcade, currentAnswer, debugOn, instrument, makeHash, passwordMatches, square, tryToggle } from "./debug";
 import { setEngine } from "./engine";
 import type { CoreModule } from "../core/types";
 
@@ -27,9 +27,8 @@ function fakeCore(): CoreModule {
 describe("debug mode", () => {
   afterEach(() => { vi.restoreAllMocks(); setEngine(undefined); debugOn.value = false; });
 
-  it("formats squares and grids", () => {
+  it("names squares", () => {
     expect([square(0), square(12), square(63)]).toEqual(["a1", "e2", "h8"]);
-    expect(grid([1, 2, 3, 4], 2, (v) => String(v))).toBe("1 2\n3 4");
   });
 
   it("only the password that made the hash matches, and each hash has its own salt", async () => {
@@ -67,9 +66,16 @@ describe("debug mode", () => {
     const core = instrument(raw);
     const lo = new core.LightsOut(0, 1);
     expect(lo).toBeInstanceOf(raw.LightsOut as never);
-    expect(await currentAnswer()).toContain("Press 2 cells");
+    const loAnswer = await currentAnswer();
+    expect(loAnswer.text).toContain("Press the 2 ringed cells");
+    expect(loAnswer.marks.map((m) => [m.style, m.target])).toEqual([["press", { kind: "cell", i: 1 }], ["press", { kind: "cell", i: 3 }]]);
     new core.Memory(0, 1);
-    expect(await currentAnswer()).toContain("Pairs left: 0+2  1+3");
+    const mem = await currentAnswer();
+    expect(mem.text).toContain("2 pairs left");
+    expect(mem.marks.length).toBe(4);
+    // cards 0 and 2 are a pair: same colour and letter; 1 and 3 are another
+    expect([mem.marks[0]!.hue, mem.marks[0]!.label]).toEqual([mem.marks[1]!.hue, mem.marks[1]!.label]);
+    expect(mem.marks[0]!.hue).not.toBe(mem.marks[2]!.hue);
   });
 
   it("names the mating move and asks Stockfish at full strength, once per position", async () => {
@@ -77,9 +83,11 @@ describe("debug mode", () => {
     new core.ChessPuzzle(2, 1);
     const asked: Array<{ fen: string; skill?: number; elo?: number; nodes: number }> = [];
     setEngine({ bestMove: async (fen, r) => { asked.push({ fen, skill: r.skill, elo: r.elo, nodes: r.nodes }); return "g1f3"; } });
-    const text = await currentAnswer();
-    expect(text).toContain("Mate in one: knight g1 to f3");
-    expect(text).toContain("Stockfish's best move: knight g1 to f3");
+    const a = await currentAnswer();
+    expect(a.text).toContain("Mate in one: knight g1 to f3");
+    expect(a.text).toContain("Stockfish: knight g1 to f3");
+    expect(a.arrow).toEqual({ from: 6, to: 21 });
+    expect(a.marks).toEqual([{ target: { kind: "square", sq: 6 }, style: "next" }]);
     await currentAnswer(); // the board did not change, so it is remembered
     expect(asked.length).toBe(1);
     expect(asked[0]).toMatchObject({ fen: "fen-puzzle", skill: 20, elo: undefined });

@@ -19,6 +19,7 @@ export function Dock({ s }: { s: Session }) {
   useEffect(() => { prefs.set("dockw", String(width)); }, [width]);
 
   const view = s.party?.view();
+  const lost = !!s.partyClient && !s.partyClient.open;
   const openCount = view ? view.owners.reduce((n, o) => n + o.open_count, 0) : 0;
   const total = view ? view.owners.reduce((n, o) => n + o.total_count, 0) : 0;
   const wide = width >= (DEFAULT_W + WIDE_W) / 2;
@@ -82,6 +83,11 @@ export function Dock({ s }: { s: Session }) {
                 })}</div>
               </div>
             ))}
+            {lost && (
+              <p class="err" role="alert">The connection to the PartyLock slot was lost, so the buttons below cannot send anything.{" "}
+                <a href="#" onClick={(e) => { e.preventDefault(); void connect(); }}>Reconnect</a></p>
+            )}
+            {s.partyNotice && <p class="err" role="alert">{s.partyNotice}</p>}
             <div class="row" style={{ marginTop: ".8rem" }}>
               <button disabled={!missing.length} onClick={() => s.partyClient!.send(s.core.locationChecksPacket(missing))}>Claim gifts ({missing.length})</button>
               <button class="secondary" disabled={!view.all_open} onClick={() => s.partyClient!.send(s.core.statusUpdatePacket(30))}>Report goal</button>

@@ -59,7 +59,7 @@ describe("Session", () => {
     await s.connect("Alex");
     const r = await s.createHint({ tier: "random", finding_slot: 2, location_id: 77, receiving_slot: null, item_id: null, item_flags: null });
     expect(r.synced).toBe(true);
-    expect(server.connections()).toBe(2); // main + a temporary connection as Sam
+    expect(server.connections()).toBe(2); // main + the one pooled connection as Sam
     s.close();
   });
   it("reports a local-only outcome instead of throwing when the hint connection fails", async () => {
@@ -79,6 +79,38 @@ describe("Session", () => {
     const r = await s.pick({ kind: "random", slot: 2 });
     expect(r.kind).toBe("locked");
     expect(server.connections()).toBe(2); // probe of slot 2
+    s.close();
+  });
+  it("opens one connection per other slot after login and reuses it for every pick and hint", async () => {
+    server = await startServer({ items: [{ item: 5, location: 77, player: 2, flags: 1 }] });
+    const core = makeFakeCore();
+    const s = new Session(core, nodeSocket, server.url, undefined, undefined);
+    await s.connect("Alex");
+    // wait for the background pool to finish connecting
+    for (let i = 0; i < 50 && server.connections() < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(server.connections()).toBe(2); // Alex (main) + Sam, nothing for Alex twice
+    for (let i = 0; i < 3; i++) {
+      await s.pick({ kind: "random", slot: 2 });
+      await s.createHint({ tier: "random", finding_slot: 2, location_id: 77, receiving_slot: null, item_id: null, item_flags: null });
+    }
+    expect(server.connections()).toBe(2); // still just the two: no join or leave per hint
+    const connects = server.received.filter((p) => p.cmd === "Connect") as Array<{ name: string; tags: string[] }>;
+    expect(connects.map((c) => c.name).sort()).toEqual(["Alex", "Sam"]);
+    expect(connects.every((c) => c.tags.length === 1 && c.tags[0] === "HintGame")).toBe(true);
+    s.close();
+  });
+  it("tries a slot again on its next use if its first connection never opened", async () => {
+    server = await startServer({ items: [{ item: 5, location: 77, player: 2, flags: 1 }] });
+    const core = makeFakeCore();
+    const s = new Session(core, nodeSocket, server.url, undefined, undefined);
+    await s.connect("Alex");
+    await new Promise((r) => setTimeout(r, 100));
+    // pretend the pooled connection died
+    const pool = (s as unknown as { pool: Map<number, Promise<{ close(): void }>> }).pool;
+    (await pool.get(2)!).close();
+    const r = await s.createHint({ tier: "random", finding_slot: 2, location_id: 77, receiving_slot: null, item_id: null, item_flags: null });
+    expect(r.synced).toBe(true);
+    expect(server.connections()).toBe(3); // a fresh one replaced the dead one
     s.close();
   });
 });

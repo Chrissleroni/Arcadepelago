@@ -10,7 +10,6 @@
  * The games are not edited for this: `instrument` wraps the game constructors once, when the core loads, and
  * remembers the newest board. Answers come from small debug methods on the Rust engines.
  */
-import { signal } from "@preact/signals";
 import type { CoreModule } from "../core/types";
 import { getEngine, parseUci, type Recipe } from "./engine";
 
@@ -21,8 +20,15 @@ type Name = (typeof GAMES)[number];
 interface Live { name: Name; level: number; game: any }
 let live: Live | undefined;
 
-/** True while debug mode is on; the panel reads it. */
-export const debugOn = signal(false);
+// Debug mode is a plain flag plus listeners. It deliberately does not use @preact/signals: importing that library
+// changes how every component decides whether to redraw, which left the PartyLock panel showing stale data.
+const listeners = new Set<() => void>();
+let on = false;
+export const debugOn = {
+  get value(): boolean { return on; },
+  set value(v: boolean) { on = v; for (const l of listeners) l(); },
+};
+export const subscribeDebug = (l: () => void): (() => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 /** Wraps the game constructors so the newest board is remembered, and publishes `window.arcade`. */
 export function instrument(core: CoreModule): CoreModule {
@@ -85,77 +91,87 @@ const PAD_NAMES = ["Coral", "Sea", "Gold", "Plum"];
 /** Stockfish with no strength limit, for "what is the real best move". */
 export const FULL_STRENGTH: Recipe = { skill: 20, nodes: 300_000, rand: 0 };
 
-/** Rows of a flat grid as text. */
-export function grid(cells: ArrayLike<number>, width: number, cell: (v: number, i: number) => string): string {
-  const rows: string[] = [];
-  for (let i = 0; i < cells.length; i += width) {
-    rows.push(Array.from({ length: Math.min(width, cells.length - i) }, (_, k) => cell(cells[i + k]!, i + k)).join(" "));
-  }
-  return rows.join("\n");
-}
+/** Where on the screen a mark goes: the n-th cell of the board, a chess square, or a Simon pad. */
+export type Target = { kind: "cell"; i: number } | { kind: "square"; sq: number } | { kind: "pad"; i: number };
+export interface Mark { target: Target; style: "mine" | "press" | "pair" | "next"; hue?: number; label?: string }
+/** What debug mode knows about the open game: a line of text, shaded marks on the board, and a chess arrow. */
+export interface Answer { text: string; marks: Mark[]; arrow?: { from: number; to: number } }
 
-async function bestMoveText(g: any): Promise<string> {
-  const fen = g.fen() as string;
-  const uci = await getEngine().bestMove(fen, FULL_STRENGTH);
+async function bestMove(g: any): Promise<{ text: string; from?: number; to?: number }> {
+  const uci = await getEngine().bestMove(g.fen() as string, FULL_STRENGTH);
   const mv = parseUci(uci);
-  if (!mv) return "Stockfish has no move here (the game may be over).";
+  if (!mv) return { text: "Stockfish has no move here (the game may be over)." };
   const piece = pieceName((g.board() as Uint8Array)[mv.from] ?? 0);
-  return `Stockfish's best move: ${piece} ${square(mv.from)} to ${square(mv.to)}${mv.promo ? ` promoting to ${pieceName(mv.promo)}` : ""} (${uci})`;
+  return { text: `Stockfish: ${piece} ${square(mv.from)} to ${square(mv.to)}${mv.promo ? ` promoting to ${pieceName(mv.promo)}` : ""}`, from: mv.from, to: mv.to };
 }
 
-async function describe(l: Live): Promise<string> {
+async function describe(l: Live): Promise<Answer> {
   const g = l.game;
   switch (l.name) {
     case "Minesweeper": {
-      const mines = new Set(Array.from(g.mines() as Uint32Array));
-      if (!mines.size) return "Mines are placed on your first reveal. Reveal a square and they show here.";
-      return `${mines.size} mines (* = mine)\n${grid(g.cells(), g.width(), (_, i) => (mines.has(i) ? "*" : "."))}`;
+      const mines = Array.from(g.mines() as Uint32Array);
+      if (!mines.length) return { text: "Mines are placed on your first reveal. Reveal a square and they get shaded.", marks: [] };
+      return { text: `${mines.length} mines, shaded red.`, marks: mines.map((i) => ({ target: { kind: "cell", i }, style: "mine" })) };
     }
     case "Memory": {
       const faces = Array.from(g.allFaces() as Uint8Array);
       const state = Array.from(g.cells() as Uint8Array);
-      const left = new Map<number, number[]>();
-      faces.forEach((f, i) => { if (state[i] !== 2) left.set(f, [...(left.get(f) ?? []), i]); });
-      return `Same number = a pair (cards counted row by row from 0)\n${grid(faces, g.cols(), (v) => String(v).padStart(2, " "))}\nPairs left: ${[...left.values()].map((p) => p.join("+")).join("  ")}`;
+      const byFace = new Map<number, number[]>();
+      faces.forEach((f, i) => { if (state[i] !== 2) byFace.set(f, [...(byFace.get(f) ?? []), i]); });
+      const marks: Mark[] = [];
+      [...byFace.values()].forEach((cards, n) => {
+        for (const i of cards) marks.push({ target: { kind: "cell", i }, style: "pair", hue: (n * 137) % 360, label: String.fromCharCode(65 + (n % 26)) });
+      });
+      return { text: `${byFace.size} pairs left: cards with the same colour and letter match.`, marks };
     }
     case "LightsOut": {
-      const press = new Set(Array.from(g.solution() as Uint32Array));
-      return `Press ${press.size} cells (X), in any order\n${grid(g.cells(), g.size(), (_, i) => (press.has(i) ? "X" : "."))}`;
+      const press = Array.from(g.solution() as Uint32Array);
+      return { text: `Press the ${press.length} ringed cells, in any order.`, marks: press.map((i) => ({ target: { kind: "cell", i }, style: "press" })) };
     }
     case "Sliding": {
       const tiles = Array.from(g.solution() as Uint8Array);
-      return `Slide these tiles in order (${tiles.length} moves, correct but not the shortest)\n${tiles.join(" ")}`;
+      const cells = Array.from(g.cells() as Uint8Array);
+      const at = tiles.length ? cells.indexOf(tiles[0]!) : -1;
+      return {
+        text: tiles.length ? `Slide tile ${tiles[0]} next (${tiles.length} moves to go; it works but it is not the shortest).` : "Solved.",
+        marks: at >= 0 ? [{ target: { kind: "cell", i: at }, style: "next" }] : [],
+      };
     }
     case "Simon": {
+      const next = g.nextPad() as number;
       const seq = Array.from(g.full() as Uint8Array);
-      return `The whole pattern (${seq.length} pads)\n${seq.map((p) => PAD_NAMES[p] ?? p).join(" ")}`;
+      return {
+        text: `${next >= 0 ? `Next pad: ${PAD_NAMES[next]}. ` : ""}Whole pattern: ${seq.map((p) => PAD_NAMES[p] ?? p).join(" ")}`,
+        marks: next >= 0 ? [{ target: { kind: "pad", i: next }, style: "next" }] : [],
+      };
     }
     case "Knight": {
-      const n = g.size() as number;
       const tour = Array.from(g.tour() as Uint32Array);
-      if (!tour.length) return "No tour found from here: undo a few jumps.";
-      const order = new Array<number>(n * n).fill(0);
-      tour.forEach((sq, k) => { order[sq] = k + 1; });
+      if (!tour.length) return { text: "No tour found from here: undo a few jumps.", marks: [] };
       const mine = Array.from(g.order() as Uint16Array).map((step, sq) => [sq, step] as const).filter(([, s]) => s > 0).sort((a, b) => a[1] - b[1]);
       let keep = 0; // how many of your jumps this tour still agrees with
       for (const [sq, step] of mine) { if (tour[step - 1] === sq) keep = step; else break; }
-      const advice = keep < mine.length ? `Undo ${mine.length - keep} jumps to rejoin this tour.` : "Your jumps so far fit this tour.";
-      return `A complete tour (numbers = visiting order)\n${grid(order, n, (v) => String(v).padStart(3, " "))}\n${advice}`;
+      if (keep < mine.length) return { text: `Your last ${mine.length - keep} jumps lead to a dead end: undo them.`, marks: [] };
+      const next = tour[mine.length];
+      return { text: next === undefined ? "Tour complete." : "Jump to the marked square next.", marks: next === undefined ? [] : [{ target: { kind: "cell", i: next }, style: "next" }] };
     }
     case "ChessPuzzle": {
       const t = Array.from(g.solutions() as Uint32Array);
       const board = g.board() as Uint8Array;
-      const lines: string[] = [];
-      for (let i = 0; i < t.length; i += 3) {
-        const [from, to, promo] = [t[i]!, t[i + 1]!, t[i + 2]!];
-        lines.push(`Mate in one: ${pieceName(board[from]!)} ${square(from)} to ${square(to)}${promo ? ` promoting to ${pieceName(promo)}` : ""}`);
-      }
-      return `${lines.length ? lines.join("\n") : "No mating move from here (it may already be solved)."}\n${await bestMoveText(g)}`;
+      if (!t.length) return { text: "No mating move from here (it may already be solved).", marks: [] };
+      const [from, to, promo] = [t[0]!, t[1]!, t[2]!];
+      const mate = `Mate in one: ${pieceName(board[from]!)} ${square(from)} to ${square(to)}${promo ? ` promoting to ${pieceName(promo)}` : ""}`;
+      const sf = await bestMove(g); // the arrow is the engine's mate; Stockfish is the second opinion in the text
+      return { text: `${mate}\n${sf.text}`, marks: [{ target: { kind: "square", sq: from }, style: "next" }], arrow: { from, to } };
     }
-    case "ChessGame":
-      return g.status() !== 0 ? "The game is over." : g.playerToMove() ? await bestMoveText(g) : "The bot is thinking…";
+    case "ChessGame": {
+      if (g.status() !== 0) return { text: "The game is over.", marks: [] };
+      if (!g.playerToMove()) return { text: "The bot is thinking…", marks: [] };
+      const sf = await bestMove(g);
+      return { text: sf.text, marks: sf.from === undefined ? [] : [{ target: { kind: "square", sq: sf.from }, style: "next" }], arrow: sf.from === undefined ? undefined : { from: sf.from, to: sf.to! } };
+    }
     default:
-      return `${l.name} has no stored answer to show.`;
+      return { text: `${l.name} has no stored answer to show.`, marks: [] };
   }
 }
 
@@ -166,17 +182,18 @@ function signature(l: Live): string | undefined {
   return undefined;
 }
 
-let cache: { game: unknown; sig: string; text: string } | undefined;
+let cache: { game: unknown; sig: string; answer: Answer } | undefined;
 
-/** The text the panel shows for the game opened last. */
-export async function currentAnswer(): Promise<string> {
+/** What the panel and the board overlay show for the game opened last. */
+export async function currentAnswer(): Promise<Answer> {
   const l = live;
-  if (!l) return "Open a game and its answer shows here.";
+  if (!l) return { text: "Open a game and its answer shows here.", marks: [] };
   const sig = signature(l);
-  if (sig !== undefined && cache && cache.game === l.game && cache.sig === sig) return cache.text;
-  const text = `${l.name}\n${await describe(l)}`;
-  if (sig !== undefined) cache = { game: l.game, sig, text };
-  return text;
+  if (sig !== undefined && cache && cache.game === l.game && cache.sig === sig) return cache.answer;
+  const d = await describe(l);
+  const answer = { ...d, text: `${l.name}: ${d.text}` };
+  if (sig !== undefined) cache = { game: l.game, sig, answer };
+  return answer;
 }
 
 /** The only thing reachable from the console. It always checks against the hash the site was built with. */

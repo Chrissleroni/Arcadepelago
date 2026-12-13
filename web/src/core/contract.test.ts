@@ -30,6 +30,18 @@ describe.skipIf(!have)("real core contract", () => {
     expect(store.searchLocations("Yacht Dice", "", null, 3).length).toBe(3);
   });
 
+  it("the stuck advice crosses the real WASM boundary with the shape the page reads", async () => {
+    const core = await load();
+    const idx = core.Index.fromZip(new Uint8Array(readFileSync(fx("AP_test.zip"))));
+    const a = idx.stuckAdvice([[1, []], [2, []], [3, []], [4, []]], [[1, []]]);
+    expect(a.status).toBe("ok");
+    expect(a.sphere).toBe(1);
+    expect(a.total_spheres).toBeGreaterThan(1);
+    expect(a.games.length).toBeGreaterThan(0);
+    expect(a.items.length).toBeLessThanOrEqual(8);
+    expect(a.items.every((i) => i.location_id === null || i.hinted)).toBe(true);
+  });
+
   it("an item picked from a real seed locks a target with numeric fields", async () => {
     const core = await load();
     const idx = core.Index.fromZip(new Uint8Array(readFileSync(fx("AP_test.zip"))));
@@ -144,6 +156,7 @@ describe.skipIf(!have)("real core contract", () => {
       const si = new core.Simon(level, 5);
       const seq = Array.from(si.full());
       expect(seq.length).toBe(si.target());
+      expect(si.nextPad()).toBe(seq[0]);
       // each round repeats the pattern from the start, one step longer than the last
       for (let round = 1; round <= seq.length; round++) for (const pad of seq.slice(0, round)) si.input(pad);
       expect(si.status()).toBe(1);

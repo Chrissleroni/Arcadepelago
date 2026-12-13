@@ -159,3 +159,4 @@ main.playing .card > p,main.playing .card > h2{width:0;min-width:100%}
 .pc.w{color:#fff;text-shadow:0 0 1px #000,0 0 2px #000,1px 1px 0 #000,-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000}
 .pc.b{color:#161616;text-shadow:0 0 1px #fff7}
 .drag-ghost .pc{font-size:inherit}
+.stuck ul{margin:.2rem 0 .8rem 1.1rem;padding:0}.stuck li{margin:.2rem 0}

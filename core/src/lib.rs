@@ -11,5 +11,6 @@ pub mod protocol;
 pub mod rng;
 pub mod room;
 pub mod spoiler;
+pub mod stuck;
 pub mod zipfile;
 pub mod wasm;

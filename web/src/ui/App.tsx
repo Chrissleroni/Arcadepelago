@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Session } from "../app/session";
+import { Session, type StuckReport } from "../app/session";
 import { resolveWin, type WinCard } from "../app/resolveWin";
 import { store as prefs } from "../app/storage";
 import { isMuted, setMuted, sfx } from "../app/sound";
@@ -73,6 +73,7 @@ export function App({ load = loadCore, socket = browserSocket }: AppProps = {}) 
       {!core && !coreErr && <div class="card mut">Loading…</div>}
       {core && screen === "connect" && <Connect core={core} socket={socket} onReady={(sess) => {
         sess.onChange = () => setTick((n) => n + 1);
+        sess.onUnlock = () => sfx("unlock");
         setS(sess); setScreen("home");
       }} />}
       {core && s && screen === "home" && <Home s={s} onPicked={(targets, mode, game) => { setRound({ mode, targets, game }); setBoard((r) => r + 1); setScreen("play"); }} />}
@@ -149,6 +150,53 @@ function Connect({ core, socket, onReady }: { core: CoreModule; socket: SocketFa
   );
 }
 
+/** The "I feel stuck" card: asks first because the answer is a spoiler, then shows where progress is waiting. */
+function Stuck({ s }: { s: Session }) {
+  const [step, setStep] = useState<"idle" | "sure" | "busy" | "shown">("idle");
+  const [report, setReport] = useState<StuckReport>();
+  async function go() {
+    setStep("busy");
+    try { setReport(await s.stuck()); } catch { setReport({ status: "unavailable", missing: [] }); }
+    setStep("shown");
+  }
+  return (
+    <div class="card stuck">
+      <h2>Feeling stuck?</h2>
+      {step === "idle" && (<>
+        <p class="mut">Compares everyone's progress with the seed and points at what to hint for or which games to play. It spoils some of the seed.</p>
+        <button class="secondary" onClick={() => setStep("sure")}>I feel stuck</button>
+      </>)}
+      {step === "sure" && (<>
+        <p>Are you sure? This reveals which items are holding the run up, and you cannot un-see it.</p>
+        <div class="row">
+          <button onClick={go}>Yes, show me</button>
+          <button class="secondary" onClick={() => setStep("idle")}>No, keep playing</button>
+        </div>
+      </>)}
+      {step === "busy" && <p class="mut" role="status">Checking every slot…</p>}
+      {step === "shown" && report && (
+        <div role="status" aria-label="Stuck advice">
+          {report.status === "no_zip" && <p>Load the seed zip on the connect screen first. Without it there is nothing to compare against.</p>}
+          {report.status === "unavailable" && <p>This seed has no progression order to compare with.</p>}
+          {report.status === "done" && <p>Nothing left that blocks the run: every required check is already found.</p>}
+          {report.status === "ok" && (<>
+            <p>You are in <strong>step {report.sphere} of {report.total}</strong>. {report.open} progression {report.open === 1 ? "check is" : "checks are"} reachable right now.</p>
+            <p class="mut">Games to play:</p>
+            <ul>{report.games.map((g) => <li key={g.name}><strong>{g.name}</strong> ({g.game}): {g.checks} {g.checks === 1 ? "check" : "checks"}</li>)}</ul>
+            <p class="mut">Items to hint for:</p>
+            <ul>{report.items.map((i, k) => (
+              <li key={k}>{i.hinted ? <>Already hinted: <strong>{i.item}</strong> for {i.receiver} is at <strong>{i.location}</strong> in {i.finder}'s world.</>
+                : <>Hint for <strong>{i.item}</strong> for {i.receiver}.</>}</li>
+            ))}</ul>
+          </>)}
+          {report.status !== "no_zip" && report.missing.length > 0 && <p class="mut">Could not read: {report.missing.join(", ")}. Their checks are left out.</p>}
+          <button class="secondary" onClick={() => { setStep("idle"); setReport(undefined); }}>Close</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Home({ s, onPicked }: { s: Session; onPicked: (t: LockedTarget[], mode: Mode, game: GameDef) => void }) {
   const others = s.players;
   const [slot, setSlot] = useState(s.mySlot);
@@ -210,6 +258,7 @@ function Home({ s, onPicked }: { s: Session; onPicked: (t: LockedTarget[], mode:
         {!zipMode && <p class="mut">No spoiler zip loaded: you pick a location. Load the seed zip on the connect screen to pick an item instead.</p>}
       </div>
       {msg && <p class="err">{msg}</p>}
+      <Stuck s={s} />
     </div>
   );
 }

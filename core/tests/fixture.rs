@@ -96,3 +96,14 @@ fn spoiler_fallback_matches_multidata() {
         assert_eq!(from_spoiler.item_ids_for(slot), from_multidata.item_ids_for(slot), "items for slot {slot}");
     }
 }
+
+#[test]
+fn real_multidata_spheres_match_python_and_drive_the_stuck_advice() {
+    use std::collections::{HashMap, HashSet};
+    let index = multidata::index_from_zip(&fixture_bytes()).unwrap();
+    // Python reads the same file as 19 spheres holding 222 locations; sphere 1 has 24 locations, all progression
+    let first = index.stuck_advice(&(1..=4).map(|s| (s, HashSet::new())).collect::<HashMap<u32, HashSet<i64>>>(), &HashMap::new(), 8);
+    assert_eq!(first.status, "ok");
+    assert_eq!((first.sphere, first.total_spheres, first.open_checks), (1, 19, 24));
+    assert!(!first.games.is_empty() && first.items.len() <= 8);
+}
